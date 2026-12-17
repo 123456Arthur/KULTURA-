@@ -1,0 +1,441 @@
+// API sécurisée. Aucun token Meta n'est jamais renvoyé. BTC est exclue de chaque requête.
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import { db } from '../lib/db';
+import { passeDeCollecte } from '../worker/passe';
+import { aLeRole, creerSession, lireSession, verifierMotDePasse, type Role, type Session } from './auth';
+import { versCsv } from '../lib/exports';
+import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
+import { chiffrer } from '../lib/secrets';
+import { progressionAbonnes, statutObjectif, scorePage, scoreRelatif } from '../lib/calculs';
+
+export const app = Fastify({ logger: true });
+await app.register(cookie);
+
+// Le site et l'API partagent la même origine : aucune ouverture CORS n'est nécessaire.
+const EN_TETES_SECURITE: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; " +
+    "script-src 'self'; connect-src 'self'; font-src 'self' data:; object-src 'none'; " +
+    "frame-src https://www.facebook.com; " +
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+};
+
+app.addHook('onRequest', async (_req, reply) => {
+  for (const [nom, valeur] of Object.entries(EN_TETES_SECURITE)) reply.header(nom, valeur);
+  reply.header('Cache-Control', 'no-store');
+});
+
+function sessionDe(req: any): Session | null {
+  return lireSession(req.cookies?.session);
+}
+
+/** Vérifie le rôle minimum ; renvoie la session ou une réponse 401/403. */
+function exiger(req: any, reply: any, minimum: Role): Session | null {
+  const s = sessionDe(req);
+  if (!s) {
+    reply.code(401).send({ erreur: 'Non authentifié' });
+    return null;
+  }
+  if (!aLeRole(s, minimum)) {
+    reply.code(403).send({ erreur: 'Droits insuffisants' });
+    return null;
+  }
+  return s;
+}
+
+const SQL_PAGES_AUTORISEES = `
+  SELECT p.id, p.code, p.nom, p.domaine, p.url, p.statut, p.followers_initiaux, p.followers_cibles,
+         p.token_chiffre IS NOT NULL AS acces_configure,
+         p.facebook_page_id IS NOT NULL AS identifiant_resolu,
+         EXISTS (SELECT 1 FROM medias m WHERE m.page_id = p.id AND m.kind = 'profil') AS a_photo_profil,
+         EXISTS (SELECT 1 FROM medias m WHERE m.page_id = p.id AND m.kind = 'couverture') AS a_photo_couverture,
+         (SELECT followers FROM page_follower_snapshots s WHERE s.page_id = p.id ORDER BY captured_at DESC LIMIT 1) AS followers_actuels
+    FROM pages p
+   WHERE lower(p.code) <> 'btc' AND lower(p.nom) NOT LIKE 'btc%'
+   ORDER BY p.nom`;
+
+app.post('/api/auth/login', async (req, reply) => {
+  const { email, motDePasse } = (req.body ?? {}) as { email?: string; motDePasse?: string };
+  if (typeof email !== 'string' || typeof motDePasse !== 'string' || email.length > 200) {
+    return reply.code(400).send({ erreur: 'Données invalides' });
+  }
+  const { rows } = await db().query(
+    `SELECT id, password_hash, role, actif FROM users WHERE email = $1`, [email.trim().toLowerCase()]);
+  const u = rows[0];
+  const ok = u && u.actif && (await verifierMotDePasse(motDePasse, u.password_hash));
+  if (!ok) return reply.code(401).send({ erreur: 'Identifiants incorrects' });
+
+  await db().query(`UPDATE users SET last_login_at = now() WHERE id = $1`, [u.id]);
+  await db().query(`INSERT INTO audit_logs (user_id, action) VALUES ($1, 'connexion')`, [u.id]);
+  reply.setCookie('session', creerSession(u.id, u.role), {
+    httpOnly: true, secure: true, sameSite: 'strict', path: '/',
+    maxAge: Number(process.env.SESSION_HEURES ?? 12) * 3600,
+  });
+  return { role: u.role };
+});
+
+app.post('/api/auth/logout', async (_req, reply) => {
+  reply.clearCookie('session', { path: '/' });
+  return { ok: true };
+});
+
+app.get('/api/sante', async () => ({ ok: true }));
+
+app.get('/api/me', async (req, reply) => {
+  const s = exiger(req, reply, 'lecteur');
+  if (!s) return;
+  return { role: s.role };
+});
+
+app.get('/api/pages', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(SQL_PAGES_AUTORISEES);
+  return rows.map((p) => {
+    const progression = progressionAbonnes(p.followers_actuels, p.followers_cibles);
+    return { ...p, progression, statut_objectif: statutObjectif(progression, null, null) };
+  });
+});
+
+/** Réglages d'une page (administrateur). Le token est chiffré avant stockage et n'est jamais renvoyé. */
+app.put('/api/pages/:code/reglages', async (req, reply) => {
+  const s = exiger(req, reply, 'administrateur');
+  if (!s) return;
+  const { code } = req.params as { code: string };
+  if (code.trim().toLowerCase() === 'btc') return reply.code(404).send({ erreur: 'Page introuvable' });
+
+  const page = (await db().query(
+    `SELECT id, statut, followers_cibles, token_chiffre IS NOT NULL AS a_token FROM pages WHERE code = $1`,
+    [code])).rows[0];
+  if (!page) return reply.code(404).send({ erreur: 'Page introuvable' });
+
+  const corps = (req.body ?? {}) as ReglagesSaisis;
+  const erreurs = validerReglages(corps);
+  if (erreurs.length > 0) return reply.code(400).send({ erreur: erreurs.join(' ; ') });
+
+  const tokenSaisi = typeof corps.token === 'string' && corps.token.trim() !== '' ? corps.token.trim() : null;
+  const statut = typeof corps.statut === 'string' ? corps.statut : page.statut;
+  if (statut === 'actif' && tokenSaisi === null && !page.a_token) {
+    return reply.code(400).send({ erreur: 'Un token est nécessaire pour activer la collecte.' });
+  }
+  const cibles = corps.followers_cibles !== undefined ? Number(corps.followers_cibles) : page.followers_cibles;
+
+  await db().query(
+    `UPDATE pages SET token_chiffre = COALESCE($2, token_chiffre), statut = $3, followers_cibles = $4 WHERE id = $1`,
+    [page.id, tokenSaisi === null ? null : chiffrer(tokenSaisi), statut, cibles],
+  );
+  await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'reglages_page', $2)`, [s.userId, code]);
+  return { ok: true };
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const introuvable = (reply: any) => reply.code(404).send({ erreur: 'Introuvable' });
+
+/** Photo de profil ou de couverture d'une page, servie depuis le cache de la base. */
+app.get('/api/medias/pages/:code/:kind', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { code, kind } = req.params as { code: string; kind: string };
+  if (code.trim().toLowerCase() === 'btc' || !['profil', 'couverture'].includes(kind)) return introuvable(reply);
+  const media = (await db().query(
+    `SELECT m.mime, m.contenu FROM medias m JOIN pages p ON p.id = m.page_id WHERE p.code = $1 AND m.kind = $2`,
+    [code, kind])).rows[0];
+  if (!media) return introuvable(reply);
+  reply.header('Content-Type', media.mime);
+  reply.header('Cache-Control', 'private, max-age=3600');
+  return reply.send(media.contenu);
+});
+
+/** Image d'une publication, servie depuis le cache de la base. */
+app.get('/api/medias/posts/:id', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { id } = req.params as { id: string };
+  if (!UUID.test(id)) return introuvable(reply);
+  const media = (await db().query(
+    `SELECT m.mime, m.contenu FROM medias m
+       JOIN posts po ON po.id = m.post_id
+       JOIN pages pg ON pg.id = po.page_id
+      WHERE m.post_id = $1 AND lower(pg.code) <> 'btc'`,
+    [id])).rows[0];
+  if (!media) return introuvable(reply);
+  reply.header('Content-Type', media.mime);
+  reply.header('Cache-Control', 'private, max-age=3600');
+  return reply.send(media.contenu);
+});
+
+/** Tableau de bord global : totaux et comparaisons sur 7 pages. Valeurs absentes = null. */
+app.get('/api/dashboard/global', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { from, to } = (req.query ?? {}) as { from?: string; to?: string };
+  const debut = from ? new Date(from) : new Date(Date.now() - 30 * 86400_000);
+  const fin = to ? new Date(to) : new Date();
+
+  const { rows } = await db().query(
+    `SELECT pg.code, pg.nom, pg.followers_cibles,
+            (SELECT followers FROM page_follower_snapshots s WHERE s.page_id = pg.id ORDER BY captured_at DESC LIMIT 1) AS followers_actuels,
+            COUNT(p.id) AS publications,
+            COUNT(m.id) AS captures,
+            SUM(m.likes) AS likes, SUM(m.comments) AS comments, SUM(m.shares) AS shares,
+            SUM(m.reach) AS reach, AVG(m.engagement_rate) AS engagement_moyen
+       FROM pages pg
+       LEFT JOIN posts p ON p.page_id = pg.id AND p.published_at BETWEEN $1 AND $2
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+      WHERE lower(pg.code) <> 'btc'
+      GROUP BY pg.id, pg.code, pg.nom, pg.followers_cibles
+      ORDER BY pg.nom`,
+    [debut, fin],
+  );
+
+  const comparaisons = rows.map((r) => {
+    const progression = progressionAbonnes(r.followers_actuels, r.followers_cibles);
+    const engagement = r.engagement_moyen === null ? null : Number(r.engagement_moyen);
+    return { ...r, progression, engagement };
+  });
+
+  const meilleurEng = Math.max(0, ...comparaisons.map((c) => c.engagement ?? 0)) || null;
+  const reachMoyenDe = (c: any) => (c.reach !== null && Number(c.captures) > 0 ? Number(c.reach) / Number(c.captures) : null);
+  const meilleurReach = Math.max(0, ...comparaisons.map((c) => reachMoyenDe(c) ?? 0)) || null;
+
+  const pages = comparaisons.map((c) => {
+    const reachMoyen = reachMoyenDe(c);
+    const score = scorePage([
+      { nom: 'Progression abonnés', max: 30, valeur: c.progression === null ? null : Math.min(c.progression, 100) / 100 * 30 },
+      { nom: 'Engagement moyen', max: 25, valeur: scoreRelatif(c.engagement, meilleurEng, 25) },
+      { nom: 'Portée moyenne', max: 20, valeur: scoreRelatif(reachMoyen, meilleurReach, 20) },
+    ]);
+    return { ...c, reach_moyen: reachMoyen, score: score.score, score_partiel: score.partiel };
+  });
+
+  const somme = (cle: 'likes' | 'comments' | 'shares' | 'reach') => {
+    const valeurs = rows.map((r) => r[cle]).filter((v) => v !== null);
+    return valeurs.length === 0 ? null : valeurs.reduce((s, v) => s + Number(v), 0);
+  };
+
+  return {
+    periode: { debut, fin },
+    totaux: {
+      pages: rows.length,
+      abonnes: rows.some((r) => r.followers_actuels !== null)
+        ? rows.reduce((s, r) => s + Number(r.followers_actuels ?? 0), 0) : null,
+      publications: rows.reduce((s, r) => s + Number(r.publications), 0),
+      likes: somme('likes'),
+      comments: somme('comments'),
+      shares: somme('shares'),
+      reach: somme('reach'),
+    },
+    pages,
+  };
+});
+
+app.get('/api/pages/:code/dashboard', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { code } = req.params as { code: string };
+  if (code.trim().toLowerCase() === 'btc') return reply.code(404).send({ erreur: 'Page introuvable' });
+
+  const page = (await db().query(
+    `SELECT id, code, nom, domaine, followers_initiaux, followers_cibles, statut,
+            token_chiffre IS NOT NULL AS acces_configure,
+            EXISTS (SELECT 1 FROM medias m WHERE m.page_id = pages.id AND m.kind = 'profil') AS a_photo_profil,
+            EXISTS (SELECT 1 FROM medias m WHERE m.page_id = pages.id AND m.kind = 'couverture') AS a_photo_couverture
+       FROM pages WHERE code = $1 AND lower(code) <> 'btc'`,
+    [code])).rows[0];
+  if (!page) return reply.code(404).send({ erreur: 'Page introuvable' });
+
+  const objectifs = (await db().query(
+    `SELECT periode_debut, periode_fin, cible_followers, cible_likes, cible_partages, cible_reach
+       FROM objectives WHERE page_id = $1 ORDER BY periode_debut NULLS LAST`, [page.id])).rows;
+
+  const evolution = (await db().query(
+    `SELECT captured_at::date AS jour, followers FROM page_follower_snapshots
+      WHERE page_id = $1 ORDER BY captured_at DESC LIMIT 90`, [page.id])).rows;
+
+  const actuels = evolution[0]?.followers ?? null;
+  const progression = progressionAbonnes(actuels, page.followers_cibles);
+  const obj = objectifs[0];
+  const statut = statutObjectif(progression,
+    obj?.periode_debut ? new Date(obj.periode_debut) : null,
+    obj?.periode_fin ? new Date(obj.periode_fin) : null);
+
+  // statut_objectif (en avance, en retard…) : le statut de collecte de la page reste dans `statut`.
+  return { page: { ...page, followers_actuels: actuels, progression, statut_objectif: statut }, objectifs, evolution: evolution.reverse() };
+});
+
+/** Publications d'une semaine ou d'un mois, avec filtres. */
+app.get('/api/posts', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const q = (req.query ?? {}) as { page?: string; from?: string; to?: string; format?: string; tri?: string };
+  const tris: Record<string, string> = {
+    date: 'p.published_at DESC',
+    engagement: 'm.engagement_rate DESC NULLS LAST',
+    portee: 'm.reach DESC NULLS LAST',
+    likes: 'm.likes DESC NULLS LAST',
+  };
+  const ordre = tris[q.tri ?? 'date'] ?? tris.date;
+  const { rows } = await db().query(
+    `SELECT p.id, p.published_at, p.permalink, p.caption, p.format, p.capture_status,
+            EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
+            pg.code AS page_code, pg.nom AS page_nom,
+            m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type, m.donnees_indisponibles
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+      WHERE ($1::text IS NULL OR pg.code = $1)
+        AND ($2::timestamptz IS NULL OR p.published_at >= $2)
+        AND ($3::timestamptz IS NULL OR p.published_at < $3)
+        AND ($4::text IS NULL OR p.format = $4)
+      ORDER BY ${ordre}
+      LIMIT 500`,
+    [q.page ?? null, q.from ?? null, q.to ?? null, q.format ?? null],
+  );
+  return rows;
+});
+
+/** Classement des publications ayant le plus marché, avec explication factuelle. */
+app.get('/api/posts/top', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(
+    `SELECT p.id, p.published_at, p.permalink, p.format, pg.nom AS page_nom,
+            EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
+            m.likes, m.comments, m.shares, m.reach, m.engagement_rate,
+            AVG(m.engagement_rate) OVER (PARTITION BY p.page_id) AS engagement_moyen_page,
+            COUNT(*) OVER (PARTITION BY p.page_id, p.format) AS nb_meme_format
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+       JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+      WHERE m.engagement_rate IS NOT NULL
+      ORDER BY m.engagement_rate DESC NULLS LAST, m.reach DESC NULLS LAST
+      LIMIT 20`,
+  );
+  return rows.map((r) => {
+    const ecart = r.engagement_moyen_page ? ((Number(r.engagement_rate) / Number(r.engagement_moyen_page)) - 1) * 100 : null;
+    const explication = ecart === null
+      ? 'Donnée indisponible'
+      : `${ecart >= 0 ? '+' : ''}${ecart.toFixed(0)} % d'engagement par rapport à la moyenne de la page, format ${r.format ?? 'À compléter'}.`;
+    return { ...r, explication };
+  });
+});
+
+app.get('/api/alerts', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(
+    `SELECT a.id, a.type, a.message, a.statut, a.created_at, pg.code AS page_code
+       FROM alerts a LEFT JOIN pages pg ON pg.id = a.page_id
+      WHERE (pg.code IS NULL OR lower(pg.code) <> 'btc') AND a.statut <> 'resolue'
+      ORDER BY a.created_at DESC LIMIT 200`);
+  return rows;
+});
+
+app.patch('/api/alerts/:id', async (req, reply) => {
+  const s = exiger(req, reply, 'editeur');
+  if (!s) return;
+  const { id } = req.params as { id: string };
+  const { statut } = (req.body ?? {}) as { statut?: string };
+  if (!['vue', 'resolue'].includes(String(statut))) return reply.code(400).send({ erreur: 'Statut invalide' });
+  await db().query(`UPDATE alerts SET statut = $2, resolved_at = CASE WHEN $2 = 'resolue' THEN now() END WHERE id = $1`,
+    [Number(id), statut]);
+  await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'alerte_mise_a_jour', $2)`,
+    [s.userId, id]);
+  return { ok: true };
+});
+
+app.get('/api/ideas', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(
+    `SELECT i.id, i.titre, i.description, i.format, i.objectif, i.statut, pg.code AS page_code
+       FROM ideas i LEFT JOIN pages pg ON pg.id = i.page_id
+      WHERE pg.code IS NULL OR lower(pg.code) <> 'btc'
+      ORDER BY i.created_at DESC`);
+  return rows;
+});
+
+const STATUTS_IDEE = ['idee', 'en_preparation', 'publiee', 'abandonnee'];
+
+app.post('/api/ideas', async (req, reply) => {
+  const s = exiger(req, reply, 'editeur');
+  if (!s) return;
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof b.titre !== 'string' || b.titre.trim().length < 2 || b.titre.length > 200) {
+    return reply.code(400).send({ erreur: 'Titre invalide' });
+  }
+  const statut = typeof b.statut === 'string' && STATUTS_IDEE.includes(b.statut) ? b.statut : 'idee';
+  const { rows } = await db().query(
+    `INSERT INTO ideas (titre, description, page_id, format, objectif, statut, auteur_id)
+     VALUES ($1, $2, (SELECT id FROM pages WHERE code = $3 AND lower(code) <> 'btc'), $4, $5, $6, $7)
+     RETURNING id`,
+    [b.titre.trim(), typeof b.description === 'string' ? b.description : null,
+     typeof b.page === 'string' ? b.page : null,
+     typeof b.format === 'string' ? b.format : null,
+     typeof b.objectif === 'string' ? b.objectif : null, statut, s.userId]);
+  return reply.code(201).send(rows[0]);
+});
+
+app.get('/api/competitors', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(`SELECT id, nom, url, domaine, followers, notes, derniere_maj FROM competitors ORDER BY domaine, nom`);
+  const groupes: Record<string, unknown[]> = {};
+  for (const r of rows) (groupes[r.domaine] ??= []).push(r);
+  return groupes;
+});
+
+app.get('/api/exports/publications.csv', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { rows } = await db().query(
+    `SELECT pg.nom AS page, p.published_at, p.permalink, p.format,
+            m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type
+       FROM posts p JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+      ORDER BY p.published_at DESC`);
+  const colonnes = ['page', 'published_at', 'permalink', 'format', 'likes', 'comments', 'shares', 'views', 'reach', 'engagement_rate', 'denominateur_type'];
+  reply.header('Content-Type', 'text/csv; charset=utf-8');
+  reply.header('Content-Disposition', 'attachment; filename="publications.csv"');
+  return versCsv(colonnes, rows.map((r) => ({ ...r, published_at: new Date(r.published_at).toISOString() })));
+});
+
+/**
+ * Passe de collecte, déclenchée par le planificateur (GitHub Actions) avec CRON_SECRET.
+ * Jamais accessible par une session utilisateur.
+ */
+let passeEnCours = false;
+app.post('/api/internal/passe', async (req, reply) => {
+  const secret = process.env.CRON_SECRET ?? '';
+  if (secret.length < 32) return reply.code(503).send({ erreur: 'CRON_SECRET non configuré' });
+
+  const entete = req.headers.authorization ?? '';
+  const jeton = entete.startsWith('Bearer ') ? entete.slice('Bearer '.length) : '';
+  const empreinte = (valeur: string) => createHash('sha256').update(valeur).digest();
+  if (!timingSafeEqual(empreinte(jeton), empreinte(secret))) {
+    return reply.code(401).send({ erreur: 'Non autorisé' });
+  }
+  if (passeEnCours) return reply.code(409).send({ erreur: 'Une passe est déjà en cours' });
+
+  passeEnCours = true;
+  try {
+    return await passeDeCollecte();
+  } finally {
+    passeEnCours = false;
+  }
+});
+
+// Le site React (web/dist) est servi par la même application.
+const DOSSIER_SITE = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+const siteDisponible = existsSync(`${DOSSIER_SITE}index.html`);
+if (siteDisponible) {
+  await app.register(fastifyStatic, { root: DOSSIER_SITE, prefix: '/', wildcard: false });
+}
+
+// Une adresse inconnue du site renvoie index.html (routage côté client).
+// Une route /api inconnue ou un fichier manquant renvoie une erreur 404 en JSON.
+app.setNotFoundHandler(async (req, reply) => {
+  const chemin = req.url.split('?')[0] ?? '/';
+  const adresseDuSite = !chemin.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(chemin);
+  if (siteDisponible && req.method === 'GET' && adresseDuSite) return reply.sendFile('index.html');
+  return reply.code(404).send({ erreur: 'Introuvable' });
+});

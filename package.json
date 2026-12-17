@@ -1,0 +1,30 @@
+{
+  "name": "pilotage-reseaux",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pilotage des réseaux : 7 pages Facebook (BTC exclue)",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "migrate": "node scripts/migrate.mjs",
+    "worker": "tsx src/worker/index.ts",
+    "api": "tsx src/api/demarrer.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  }
+}

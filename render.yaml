@@ -1,0 +1,48 @@
+# Blueprint Render : une base PostgreSQL et une seule application web (site + API, même adresse).
+# Une seule adresse suffit : le cookie de session ne peut pas traverser deux domaines.
+# À chaque déploiement : construction du site, migrations (idempotentes), création de l'administrateur
+# s'il n'existe pas encore, puis démarrage de l'API.
+databases:
+  - name: pilotage-db
+    plan: free
+    region: frankfurt
+    databaseName: pilotage
+    user: pilotage
+
+services:
+  - type: web
+    name: pilotage-reseaux
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm --prefix web ci --include=dev && npm --prefix web run build
+    startCommand: node scripts/migrate.mjs && node scripts/creer-admin.mjs --si-absent && npx tsx src/api/demarrer.ts
+    healthCheckPath: /api/sante
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pilotage-db
+          property: connectionString
+      # URL interne de Render : réseau privé, sans TLS.
+      - key: DATABASE_SSL
+        value: "false"
+      # Secrets générés par Render (visibles dans Environment). CRON_SECRET doit aussi être copié dans GitHub.
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: SESSION_HEURES
+        value: "12"
+      - key: META_GRAPH_VERSION
+        value: v21.0
+      # À saisir dans Render (Environment) au premier déploiement.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_NOM
+        sync: false
+      - key: ADMIN_MOT_DE_PASSE
+        sync: false

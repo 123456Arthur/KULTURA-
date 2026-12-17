@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { Download, Save } from 'lucide-react';
+import { A_COMPLETER, api, nombre } from '../api';
+import { Avatar, Erreur, Statut, useDonnees } from '../ui';
+
+type PageReglages = {
+  code: string;
+  nom: string;
+  domaine: string | null;
+  statut: 'actif' | 'en_attente_acces';
+  followers_cibles: number;
+  followers_actuels: number | null;
+  acces_configure: boolean;
+  identifiant_resolu: boolean;
+  a_photo_profil: boolean;
+  statut_objectif: string;
+};
+
+type Etat = { type: 'ok' | 'erreur'; texte: string } | null;
+
+function LigneReglages({ page, admin, onEnregistre }: { page: PageReglages; admin: boolean; onEnregistre: () => void }) {
+  const [token, setToken] = useState('');
+  const [statut, setStatut] = useState<PageReglages['statut']>(page.statut);
+  const [cibles, setCibles] = useState(String(page.followers_cibles));
+  const [enCours, setEnCours] = useState(false);
+  const [etat, setEtat] = useState<Etat>(null);
+
+  async function enregistrer() {
+    setEnCours(true);
+    setEtat(null);
+    const corps: Record<string, unknown> = { statut, followers_cibles: Number(cibles) };
+    if (token.trim() !== '') corps.token = token.trim();
+    try {
+      await api(`/pages/${page.code}/reglages`, { method: 'PUT', body: JSON.stringify(corps) });
+      setToken('');
+      setEtat({ type: 'ok', texte: 'Enregistré.' });
+      onEnregistre();
+    } catch (err) {
+      setEtat({ type: 'erreur', texte: (err as Error).message });
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  return (
+    <article className="ligne-reglage">
+      <div className="ligne-entete">
+        <Avatar code={page.code} nom={page.nom} src={page.a_photo_profil ? `/api/medias/pages/${page.code}/profil` : null} />
+        <div className="titre">
+          <strong>{page.nom}</strong>
+          <p>
+            {page.domaine ?? A_COMPLETER} · Abonnés : {page.followers_actuels === null ? 'Donnée indisponible' : nombre(page.followers_actuels)} / {nombre(page.followers_cibles)}
+          </p>
+        </div>
+        <Statut valeur={page.statut_objectif} />
+        <span className={`badge ${page.statut === 'actif' ? 'collecte' : 'attente'}`}>
+          {page.statut === 'actif' ? 'Collecte active' : 'En attente d’accès'}
+        </span>
+      </div>
+      <p className="discret">
+        Token Meta : {page.acces_configure ? 'enregistré' : 'à saisir'} · Identifiant Facebook : {page.identifiant_resolu ? 'résolu' : A_COMPLETER}
+      </p>
+      {admin && (
+        <div className="formulaire">
+          <div className="deux">
+            <label className="champ">
+              Nouveau token Meta (facultatif)
+              <input
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder={page.acces_configure ? 'Laisser vide pour garder le token actuel' : 'Coller le token ici'}
+              />
+            </label>
+            <label className="champ">
+              Objectif d’abonnés
+              <input inputMode="numeric" value={cibles} onChange={(e) => setCibles(e.target.value)} />
+            </label>
+          </div>
+          <div className="deux">
+            <label className="champ">
+              Statut
+              <select value={statut} onChange={(e) => setStatut(e.target.value as PageReglages['statut'])}>
+                <option value="en_attente_acces">En attente d’accès</option>
+                <option value="actif">Collecte active</option>
+              </select>
+            </label>
+            <div className="ligne-action" style={{ alignSelf: 'end' }}>
+              <button type="button" onClick={enregistrer} disabled={enCours}>
+                <Save /> {enCours ? 'Enregistrement…' : 'Enregistrer'}
+              </button>
+              {etat && <span className={etat.type === 'ok' ? 'ok' : 'erreur'}>{etat.texte}</span>}
+            </div>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function Reglages({ role }: { role: string }) {
+  const admin = role === 'administrateur';
+  const pages = useDonnees<PageReglages[]>('/pages');
+
+  return (
+    <>
+      <header className="entete">
+        <div>
+          <div className="eyebrow">Administration</div>
+          <h1>Réglages</h1>
+          <p className="sous-titre">
+            {admin ? 'Renseigne ici les accès Meta : la collecte démarre automatiquement à la passe suivante.' : 'Lecture seule : seul un administrateur modifie ces réglages.'}
+          </p>
+        </div>
+      </header>
+      {pages.erreur && <Erreur texte={pages.erreur} />}
+      <section className="section">
+        <div className="section-entete"><h2>Pages et accès Meta</h2></div>
+        <div className="reglages">
+          {(pages.donnees ?? []).map((p) => (
+            <LigneReglages key={p.code} page={p} admin={admin} onEnregistre={pages.recharger} />
+          ))}
+        </div>
+        <p className="discret" style={{ marginTop: 14 }}>
+          Le token est chiffré dès l’enregistrement et n’est jamais réaffiché.
+        </p>
+      </section>
+      <section className="section">
+        <div className="section-entete"><h2>Exports</h2></div>
+        <div className="carte" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+          <a className="bouton" href="/api/exports/publications.csv"><Download /> Télécharger les publications (CSV)</a>
+          <span className="discret">Les valeurs non collectées sont écrites « Donnée indisponible », jamais 0.</span>
+        </div>
+      </section>
+      <section className="section">
+        <div className="section-entete"><h2>Alertes et seuils</h2></div>
+        <div className="carte">
+          <p className="discret">
+            Seuils proposés, à valider : publication au-dessus de 2 fois la moyenne de la page ; aucune publication depuis 7 jours ; objectif en retard selon les dates saisies.
+          </p>
+        </div>
+      </section>
+    </>
+  );
+}

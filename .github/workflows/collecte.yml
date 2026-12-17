@@ -1,0 +1,33 @@
+# Planificateur gratuit : déclenche une passe de collecte sur l'application toutes les 30 minutes.
+# Sur un dépôt public, les minutes GitHub Actions sont gratuites.
+# Secret requis : CRON_SECRET (copié depuis Render). Tant qu'il n'est pas saisi, la passe est ignorée sans erreur.
+# Adresse de l'application : variable APP_URL facultative, sinon l'adresse par défaut ci-dessous.
+# Les jobs sont persistés en base : une passe en retard ne fait perdre aucune capture.
+name: collecte-reseaux
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+concurrency:
+  group: collecte
+  cancel-in-progress: false
+jobs:
+  passe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Déclencher une passe de collecte
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux.onrender.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET non saisi : passe ignorée."
+            exit 0
+          fi
+          # Le service gratuit peut être en veille : les nouvelles tentatives couvrent le réveil.
+          curl --fail --silent --show-error --max-time 240 \
+            --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/internal/passe"
+          echo
