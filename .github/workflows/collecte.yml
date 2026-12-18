@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Déclencher une passe de collecte
         env:
-          APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux.onrender.com' }}
+          APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux-81vv.onrender.com' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
