@@ -435,3 +435,37 @@ button svg, .bouton svg { width: 17px; height: 17px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===== Refonte : navigation en onglets, bandeau d'accueil, palette de la référence ===== */
+.layout { grid-template-columns: 1fr; }
+.menu {
+  position: sticky; top: 0; z-index: 50; height: auto;
+  flex-direction: row; align-items: center; gap: 6px;
+  padding: 10px clamp(12px, 3vw, 28px);
+  border-right: 0; border-bottom: 1px solid var(--bordure);
+  background: color-mix(in srgb, var(--fond) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  overflow-x: auto; scrollbar-width: none;
+}
+.menu::-webkit-scrollbar { display: none; }
+.marque { padding: 0 14px 0 0; flex: none; font-family: var(--serif); font-size: 1.1rem; font-weight: 600; }
+.marque small { font-family: var(--texte); }
+.marque-logo { width: 30px; height: 30px; }
+.menu a, .menu button.lien { padding: 8px 14px; border-radius: 999px; flex: none; white-space: nowrap; font-size: 0.9rem; border: 1px solid transparent; }
+.menu a:hover, .menu button.lien:hover { border-color: var(--bordure-forte); background: var(--surface); }
+.menu a.actif { background: var(--rouge); color: #fff; font-weight: 650; box-shadow: none; }
+.menu a.actif .compteur { background: #fff; color: var(--rouge); }
+.menu-bas { margin-top: 0; margin-left: auto; flex: none; }
+.menu svg { display: none; }
+.contenu { padding: 22px clamp(14px, 3vw, 32px) 64px; max-width: 1240px; margin: 0 auto; width: 100%; }
+.expert-entete, .heros {
+  background: linear-gradient(135deg, #1d2a24 0%, #4a2e25 55%, #c2553a 125%);
+  color: #fff; border-radius: 18px; padding: clamp(18px, 3vw, 28px);
+  box-shadow: 0 18px 40px -26px rgba(40, 20, 12, 0.7);
+}
+.expert-entete h1, .expert-entete h2, .expert-entete .eyebrow { color: #fff; }
+.expert-entete .eyebrow { color: #ffd9cb; }
+.expert-entete .sous-titre, .expert-entete .discret { color: rgba(255, 255, 255, 0.86); }
+.expert-entete .chip { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.expert-entete .chip.actif { background: #fff; color: var(--texte); }
+.carte, .stat { border-radius: 16px; }
