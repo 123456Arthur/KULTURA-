@@ -306,6 +306,25 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   main();
 }
 
+/** Traite les captures lot par lot, jusqu'à épuisement des jobs dus ou jusqu'au budget de temps. */
+export async function traiterJusquaVide(budgetMs: number): Promise<number> {
+  const debut = Date.now();
+  let traites = 0;
+  while (Date.now() - debut < budgetMs) {
+    const jobs = await reserverJobs();
+    if (jobs.length === 0) break;
+    for (const job of jobs) {
+      try {
+        await executerCapture(job as any);
+        traites++;
+      } catch (err) {
+        log('erreur inattendue sur job', { job: job.id, error: String(err) });
+      }
+    }
+  }
+  return traites;
+}
+
 export interface ResultatRattrapage {
   page: string;
   depuis: string;
@@ -352,7 +371,7 @@ export async function rattraperHistorique(page: PageActive, depuis: Date): Promi
 }
 
 /** Rattrapage de toutes les pages collectables (BTC exclue). Une erreur sur une page n'arrête pas les autres. */
-export async function rattraperTout(depuis: Date): Promise<{ depuis: string; pages: ResultatRattrapage[]; erreurs: string[] }> {
+export async function rattraperTout(depuis: Date): Promise<{ depuis: string; pages: ResultatRattrapage[]; erreurs: string[]; captures_traitees: number }> {
   const pages: ResultatRattrapage[] = [];
   const erreurs: string[] = [];
   for (const page of await pagesCollectables()) {
@@ -362,5 +381,7 @@ export async function rattraperTout(depuis: Date): Promise<{ depuis: string; pag
       erreurs.push(`${page.code} : ${err instanceof Error ? err.message : 'erreur inconnue'}`);
     }
   }
-  return { depuis: depuis.toISOString(), pages, erreurs };
+  // Les captures d'import sont traitées tout de suite, dans la limite de 5 minutes ; le reste part à la passe suivante.
+  const captures_traitees = await traiterJusquaVide(5 * 60 * 1000);
+  return { depuis: depuis.toISOString(), pages, erreurs, captures_traitees };
 }

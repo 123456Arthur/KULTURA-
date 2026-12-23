@@ -2,7 +2,7 @@
 // Déclenchée par le planificateur via l'API, ou en ligne de commande (tick). Les jobs restent en base :
 // une passe en retard ou interrompue ne fait perdre aucune capture.
 import { db } from '../lib/db';
-import { detecterPublications, snapshotAbonnes, traiterLot } from './index';
+import { detecterPublications, snapshotAbonnes, traiterJusquaVide } from './index';
 import { resoudreIdentifiantsManquants } from './resoudre';
 import { cacherPhotos, type ResultatMedias } from './medias';
 
@@ -40,7 +40,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   if (abonnesMisAJour) await essayer('abonnes', snapshotAbonnes);
 
   const photos = (await essayer('photos', cacherPhotos)) ?? null;
-  await essayer('captures', traiterLot);
+  await essayer('captures', () => traiterJusquaVide(150 * 1000));
 
   return {
     terminee_a: new Date().toISOString(),
