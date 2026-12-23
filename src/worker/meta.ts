@@ -59,7 +59,7 @@ async function graphGet(path: string, token: string, params: Record<string, stri
 
 /** Liste des publications publiées (et non programmées) d'une page. */
 export async function listerPublications(pageId: string, token: string, limite = 25): Promise<PostMeta[]> {
-  const body = await graphGet(`/${pageId}/published_posts`, token, {
+  const body = await graphGet(`/${pageId}/posts`, token, {
     fields: 'id,created_time,permalink_url,message,full_picture,status_type,attachments{media_type,type}',
     limit: String(limite),
   });
@@ -197,7 +197,7 @@ export async function listerPublicationsDepuis(pageId: string, token: string, de
       limit: '100',
     };
     if (curseur) params.after = curseur;
-    const body = await graphGet(`/${pageId}/published_posts`, token, params);
+    const body = await graphGet(`/${pageId}/posts`, token, params);
     const data: any[] = body?.data ?? [];
     let termine = false;
     for (const p of data) {
