@@ -34,7 +34,8 @@ export async function cacherPhotos(): Promise<ResultatMedias> {
         const image = await telechargerImage(url);
         await db().query(
           `INSERT INTO medias (page_id, kind, mime, contenu) VALUES ($1, $2, $3, $4)
-           ON CONFLICT (page_id, kind) DO UPDATE SET mime = EXCLUDED.mime, contenu = EXCLUDED.contenu, recupere_at = now()`,
+           ON CONFLICT (page_id, kind) DO UPDATE SET mime = EXCLUDED.mime, contenu = EXCLUDED.contenu, recupere_at = now()
+           WHERE medias.origine IS DISTINCT FROM 'capture'`,
           [page.id, kind, image.mime, image.contenu],
         );
       }

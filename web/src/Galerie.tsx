@@ -1,8 +1,10 @@
 // Publications : carte photo en grand et fenêtre de détail (photo, chiffres, lien).
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, ImageOff, Play, X } from 'lucide-react';
 import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, tauxEng } from './api';
+import { palette, useDonnees } from './ui';
+import { AjoutPhoto, peutEditer } from './photos';
 
 export type Publication = {
   id: string;
@@ -13,6 +15,8 @@ export type Publication = {
   page_code?: string;
   page_nom: string;
   a_photo: boolean;
+  media_url?: string | null;
+  interactions?: number | null;
   likes: number | null;
   comments: number | null;
   shares: number | null;
@@ -24,6 +28,26 @@ export type Publication = {
   explication?: string;
 };
 
+/** Adresse de l'image d'une publication : photo capturée à la main d'abord, sinon photo d'origine Facebook. */
+export function sourceImage(p: { id: string; a_photo: boolean; media_url?: string | null }, version = 0): string | null {
+  if (p.a_photo) return `/api/medias/posts/${p.id}${version ? `?v=${version}` : ''}`;
+  return p.media_url ?? null;
+}
+
+/** Image avec repli : un lien Facebook qui a expiré affiche « Photo indisponible », jamais une image cassée. */
+export function ImagePublication({ src, alt = '', code }: { src: string | null; alt?: string; code?: string }) {
+  const [echec, setEchec] = useState(false);
+  useEffect(() => setEchec(false), [src]);
+  if (!src || echec) {
+    return (
+      <div className="sans-image" style={code ? palette(code) : undefined}>
+        <ImageOff /><span>Photo indisponible</span>
+      </div>
+    );
+  }
+  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setEchec(true)} />;
+}
+
 function Engagement({ valeur }: { valeur: string | number | null }) {
   return valeur === null ? null : <span className="pastille engagement">{tauxEng(valeur)}</span>;
 }
@@ -31,11 +55,7 @@ function Engagement({ valeur }: { valeur: string | number | null }) {
 export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: number; onOuvrir: () => void }) {
   return (
     <button type="button" className="photo" onClick={onOuvrir} aria-label={`Ouvrir la publication de ${p.page_nom}`}>
-      {p.a_photo ? (
-        <img src={`/api/medias/posts/${p.id}`} alt="" loading="lazy" />
-      ) : (
-        <div className="sans-image"><ImageOff /><span>Photo indisponible</span></div>
-      )}
+      <ImagePublication src={sourceImage(p)} code={p.page_code} />
       <div className="voile" />
       {p.format === 'vidéo' && <span className="lecture" aria-hidden="true"><Play /></span>}
       <div className="infos">
@@ -51,12 +71,17 @@ export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: numbe
   );
 }
 
-export function FenetrePublication({ p, fermer }: { p: Publication; fermer: () => void }) {
+export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; fermer: () => void; onAjoutee?: () => void }) {
   useEffect(() => {
     const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') fermer(); };
     window.addEventListener('keydown', touche);
     return () => window.removeEventListener('keydown', touche);
   }, [fermer]);
+
+  const moi = useDonnees<{ role: string }>('/me');
+  const [captee, setCaptee] = useState(false);
+  const [version, setVersion] = useState(0);
+  const aPhoto = p.a_photo || captee;
 
   const chiffres: [string, number | null | undefined][] = [
     ['J’aime', p.likes],
@@ -85,12 +110,8 @@ export function FenetrePublication({ p, fermer }: { p: Publication; fermer: () =
                 allowFullScreen
                 loading="lazy"
               />
-            ) : p.a_photo ? (
-              <img src={`/api/medias/posts/${p.id}`} alt="" />
             ) : (
-              <div className="sans-image" style={{ padding: 30, color: 'var(--texte-2)', display: 'grid', placeItems: 'center', gap: 8 }}>
-                <ImageOff /><span>Photo indisponible</span>
-              </div>
+              <ImagePublication src={sourceImage({ ...p, a_photo: aPhoto }, version)} code={p.page_code} />
             )}
           </div>
           <div className="texte">
@@ -120,6 +141,13 @@ export function FenetrePublication({ p, fermer }: { p: Publication; fermer: () =
             {p.explication && <p className="discret">{p.explication}</p>}
             {indisponibles.length > 0 && (
               <p className="discret">Métriques indisponibles : {indisponibles.join(', ')}</p>
+            )}
+            {moi.donnees && peutEditer(moi.donnees.role) && (
+              <AjoutPhoto
+                chemin={`/medias/posts/${p.id}/capture`}
+                libelle={aPhoto ? 'Remplacer la photo' : 'Ajouter une photo'}
+                onAjoutee={() => { setCaptee(true); setVersion((v) => v + 1); onAjoutee?.(); }}
+              />
             )}
             {p.permalink && (
               <a className="bouton secondaire" href={p.permalink} target="_blank" rel="noreferrer">

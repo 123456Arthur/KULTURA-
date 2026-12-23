@@ -10,7 +10,7 @@ import {
   delaiRetry,
 } from '../lib/capture';
 import { tauxEngagement } from '../lib/calculs';
-import { listerPublications, lireMetriquesPost, lireAbonnes, MetaApiError } from './meta';
+import { listerPublications, listerPublicationsDepuis, lireMetriquesPost, lireAbonnes, MetaApiError } from './meta';
 
 const INTERVALLE_DETECTION_MS = 15 * 60 * 1000;
 const INTERVALLE_JOBS_MS = 30 * 1000;
@@ -154,6 +154,9 @@ async function reserverJobs(): Promise<{ id: string; cle_idempotence: string; pa
 /** Exécute une capture J+36h : une seule fois, avec garde-fous. */
 async function executerCapture(job: { id: string; payload: any; tentatives: number; max_tentatives: number }): Promise<void> {
   const debut = new Date();
+  // Rattrapage : publication ancienne, capture immédiate, typée 'import' (jamais présentée comme une capture à 36 h).
+  const rattrapage = job.payload?.rattrapage === true;
+  const typeCapture = rattrapage ? 'import' : 'J+36h';
   const { rows } = await db().query(
     `SELECT p.id, p.post_id, p.capture_due_at, p.page_id, pg.facebook_page_id, pg.token_chiffre, pg.code
        FROM posts p JOIN pages pg ON pg.id = p.page_id
@@ -167,7 +170,7 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
   }
 
   // Garde-fou : aucune collecte avant l'échéance.
-  if (!captureEstDue(new Date(post.capture_due_at), debut)) {
+  if (!rattrapage && !captureEstDue(new Date(post.capture_due_at), debut)) {
     await db().query(`UPDATE jobs SET statut = 'en_attente', run_at = $2, verrou_par = NULL, verrou_expire_at = NULL WHERE id = $1`,
       [job.id, post.capture_due_at]);
     return;
@@ -175,8 +178,8 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
 
   // Idempotence : un snapshot final existe déjà → job terminé sans appel API.
   const deja = await db().query(
-    `SELECT 1 FROM metric_snapshots WHERE post_id = $1 AND type_capture = 'J+36h'`,
-    [post.id],
+    `SELECT 1 FROM metric_snapshots WHERE post_id = $1 AND type_capture = $2`,
+    [post.id, typeCapture],
   );
   if (deja.rowCount && deja.rowCount > 0) {
     await cloturerJob(job, 'termine', null);
@@ -187,22 +190,22 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
     const token = dechiffrer(post.token_chiffre);
     const m = await lireMetriquesPost(post.post_id, token, post.facebook_page_id);
     const eng = tauxEngagement(m, m.reach, m.followersAtCapture);
-    const enRetard = captureEstEnRetard(new Date(post.capture_due_at), debut);
+    const enRetard = !rattrapage && captureEstEnRetard(new Date(post.capture_due_at), debut);
 
     await db().query(
       `INSERT INTO metric_snapshots
          (post_id, type_capture, likes, comments, shares, views, reach, followers_at_capture,
           engagement_rate, denominateur_type, donnees_indisponibles, is_final, raw_response)
-       VALUES ($1,'J+36h',$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11)
+       VALUES ($1,$12,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11)
        ON CONFLICT (post_id, type_capture) DO NOTHING`,
       [post.id, m.likes, m.comments, m.shares, m.views, m.reach, m.followersAtCapture,
-       eng.engagementRate, eng.denominateurType, m.donneesIndisponibles, JSON.stringify(m.raw)],
+       eng.engagementRate, eng.denominateurType, m.donneesIndisponibles, JSON.stringify(m.raw), typeCapture],
     );
     await db().query(
       `UPDATE posts SET capture_status = $2, captured_at = now() WHERE id = $1`,
       [post.id, enRetard ? 'capturee_en_retard' : 'capturee'],
     );
-    if (m.donneesIndisponibles.length > 0) {
+    if (!rattrapage && m.donneesIndisponibles.length > 0) {
       await alerte('donnee_indisponible', post.page_id, post.id,
         `Métriques indisponibles : ${m.donneesIndisponibles.join(', ')}`);
     }
@@ -301,4 +304,63 @@ async function main(): Promise<void> {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   main();
+}
+
+export interface ResultatRattrapage {
+  page: string;
+  depuis: string;
+  trouvees: number;
+  nouvelles: number;
+  deja_connues: number;
+}
+
+/** Importe les publications publiées depuis une date. Idempotent : une publication déjà connue n'est jamais doublonnée. */
+export async function rattraperHistorique(page: PageActive, depuis: Date): Promise<ResultatRattrapage> {
+  const token = dechiffrer(page.token_chiffre);
+  const publications = await listerPublicationsDepuis(page.facebook_page_id, token, depuis);
+  let nouvelles = 0;
+  for (const p of publications) {
+    const publieA = new Date(p.createdTime);
+    const { rows } = await db().query<{ id: string }>(
+      `INSERT INTO posts (post_id, page_id, published_at, permalink, caption, media_url, format, capture_due_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (post_id) DO NOTHING
+       RETURNING id`,
+      [p.id, page.id, publieA, p.permalink, p.message, p.mediaUrl, p.format, calculerCaptureDue(publieA)],
+    );
+    if (rows.length === 0) {
+      if (p.mediaUrl) await db().query(`UPDATE posts SET media_url = $2 WHERE post_id = $1`, [p.id, p.mediaUrl]);
+      continue;
+    }
+    nouvelles++;
+    const postUuid = rows[0]!.id;
+    await db().query(
+      `INSERT INTO jobs (type, cle_idempotence, payload, run_at)
+       VALUES ('capture_post', $1, $2, now())
+       ON CONFLICT (cle_idempotence) DO NOTHING`,
+      [cleIdempotenceCapture(postUuid), JSON.stringify({ postUuid, rattrapage: true })],
+    );
+  }
+  log('rattrapage terminé', { page: page.code, trouvees: publications.length, nouvelles });
+  return {
+    page: page.code,
+    depuis: depuis.toISOString(),
+    trouvees: publications.length,
+    nouvelles,
+    deja_connues: publications.length - nouvelles,
+  };
+}
+
+/** Rattrapage de toutes les pages collectables (BTC exclue). Une erreur sur une page n'arrête pas les autres. */
+export async function rattraperTout(depuis: Date): Promise<{ depuis: string; pages: ResultatRattrapage[]; erreurs: string[] }> {
+  const pages: ResultatRattrapage[] = [];
+  const erreurs: string[] = [];
+  for (const page of await pagesCollectables()) {
+    try {
+      pages.push(await rattraperHistorique(page, depuis));
+    } catch (err) {
+      erreurs.push(`${page.code} : ${err instanceof Error ? err.message : 'erreur inconnue'}`);
+    }
+  }
+  return { depuis: depuis.toISOString(), pages, erreurs };
 }

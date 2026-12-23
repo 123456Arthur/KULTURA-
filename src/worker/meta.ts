@@ -186,3 +186,43 @@ export async function telechargerImage(url: string): Promise<{ mime: string; con
   if (contenu.length === 0 || contenu.length > TAILLE_MAX_IMAGE) throw new Error('Taille d’image non acceptée');
   return { mime, contenu };
 }
+
+/** Publications publiées depuis une date (rattrapage), de la plus récente à la plus ancienne. Suit la pagination Facebook. */
+export async function listerPublicationsDepuis(pageId: string, token: string, depuis: Date, pagesMax = 30): Promise<PostMeta[]> {
+  const resultat: PostMeta[] = [];
+  let curseur: string | undefined;
+  for (let i = 0; i < pagesMax; i++) {
+    const params: Record<string, string> = {
+      fields: 'id,created_time,permalink_url,message,full_picture,status_type,attachments{media_type,type}',
+      limit: '100',
+    };
+    if (curseur) params.after = curseur;
+    const body = await graphGet(`/${pageId}/published_posts`, token, params);
+    const data: any[] = body?.data ?? [];
+    let termine = false;
+    for (const p of data) {
+      const creeA = normaliserDateMeta(p.created_time);
+      if (Number.isNaN(creeA.getTime())) continue;
+      if (creeA.getTime() < depuis.getTime()) {
+        termine = true;
+        break;
+      }
+      resultat.push({
+        id: p.id,
+        createdTime: creeA.toISOString(),
+        permalink: p.permalink_url ?? null,
+        message: p.message ?? null,
+        mediaUrl: p.full_picture ?? null,
+        format: deduireFormat(p),
+      });
+    }
+    curseur = body?.paging?.cursors?.after;
+    if (termine || data.length === 0 || !body?.paging?.next || !curseur) break;
+  }
+  return resultat;
+}
+
+/** Facebook renvoie des dates au format +0000 : on les normalise en +00:00. */
+function normaliserDateMeta(valeur: string): Date {
+  return new Date(String(valeur).replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+}

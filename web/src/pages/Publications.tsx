@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
 import { depuisJours } from '../ui';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
 import { CartePhoto, FenetrePublication, type Publication } from '../Galerie';
@@ -23,8 +24,20 @@ export default function Publications() {
   const [page, setPage] = useState('');
   const [format, setFormat] = useState('');
   const [tri, setTri] = useState('date');
-  const [jours, setJours] = useState(30);
+  const [jours, setJours] = useState(0);
   const [ouverte, setOuverte] = useState<Publication | null>(null);
+  const [du, setDu] = useState('2026-11-01');
+  const [au, setAu] = useState('2026-12-31');
+  const periodeValide = !du || !au || du <= au;
+
+  // Lien d'export : suit la période et la page choisies (le fichier porte les données, sans responsable ni token).
+  const lienExport = useMemo(() => {
+    const params = new URLSearchParams();
+    if (du) params.set('from', du);
+    if (au) params.set('to', au);
+    if (page) params.set('page', page);
+    return `/api/exports/publications.csv?${params.toString()}`;
+  }, [du, au, page]);
 
   // Adresse stable : sans cela, chaque rendu relancerait la requête.
   const chemin = useMemo(() => {
@@ -67,6 +80,29 @@ export default function Publications() {
         ))}
       </div>
 
+      <section className="carte export" aria-label="Exporter les publications">
+        <div>
+          <h3 style={{ margin: '0 0 4px' }}>Exporter les publications</h3>
+          <p className="discret" style={{ margin: 0 }}>
+            Fichier CSV, ouvrable dans Excel : une ligne par publication, avec lien, texte, heure, chiffres et taux d’engagement.
+            Page : {page ? (pages.donnees ?? []).find((p) => p.code === page)?.nom ?? page : 'toutes les pages'}.
+          </p>
+        </div>
+        <div className="export-champs">
+          <label className="champ">Du
+            <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
+          </label>
+          <label className="champ">Au
+            <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
+          </label>
+        </div>
+        {periodeValide ? (
+          <a className="bouton" href={lienExport}><Download /> Télécharger le CSV</a>
+        ) : (
+          <p className="discret" style={{ margin: 0 }}>La date de fin doit être après la date de début.</p>
+        )}
+      </section>
+
       {posts.erreur && <Erreur texte={posts.erreur} />}
       {!donnees && !posts.erreur && <Chargement n={6} />}
       {donnees && donnees.length === 0 && (
@@ -79,7 +115,7 @@ export default function Publications() {
           {donnees.map((p) => <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />)}
         </div>
       )}
-      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} />}
+      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} />}
     </>
   );
 }

@@ -1,13 +1,29 @@
-# Planificateur gratuit : déclenche une passe de collecte sur l'application toutes les 30 minutes.
-# Sur un dépôt public, les minutes GitHub Actions sont gratuites.
-# Secret requis : CRON_SECRET (copié depuis Render). Tant qu'il n'est pas saisi, la passe est ignorée sans erreur.
-# Adresse de l'application : variable APP_URL facultative, sinon l'adresse par défaut ci-dessous.
-# Les jobs sont persistés en base : une passe en retard ne fait perdre aucune capture.
+# Planificateur gratuit : passe de collecte toutes les 30 minutes, et rattrapage de l'historique à la demande.
+# Aucun secret à copier : GitHub fournit un jeton OIDC signé, que l'application vérifie
+# (dépôt, branche main, déclenchement planifié ou manuel).
+# Pour importer l'historique : Actions > collecte-reseaux > Run workflow > mode « rattrapage ».
 name: collecte-reseaux
 on:
   schedule:
     - cron: '*/30 * * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'passe (collecte) ou rattrapage (import de l historique)'
+        required: false
+        default: 'passe'
+        type: choice
+        options:
+          - passe
+          - rattrapage
+      depuis:
+        description: 'Date de début du rattrapage (AAAA-MM-JJ), utilisée seulement en mode rattrapage'
+        required: false
+        default: '2026-11-01'
+        type: string
+permissions:
+  id-token: write
+  contents: read
 concurrency:
   group: collecte
   cancel-in-progress: false
@@ -15,19 +31,41 @@ jobs:
   passe:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux-81vv.onrender.com' }}
+      MODE: ${{ github.event.inputs.mode || 'passe' }}
+      DEPUIS: ${{ github.event.inputs.depuis || '2026-11-01' }}
     steps:
-      - name: Déclencher une passe de collecte
-        env:
-          APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux-81vv.onrender.com' }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Obtenir le jeton OIDC de GitHub
+        id: oidc
         run: |
-          if [ -z "$CRON_SECRET" ]; then
-            echo "CRON_SECRET non saisi : passe ignorée."
-            exit 0
-          fi
+          JETON=$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pilotage-reseaux" \
+            | python3 -c 'import sys, json; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JETON"
+          echo "jeton=$JETON" >> "$GITHUB_OUTPUT"
+
+      - name: Passe de collecte
+        if: ${{ env.MODE == 'passe' }}
+        env:
+          JETON: ${{ steps.oidc.outputs.jeton }}
+        run: |
           # Le service gratuit peut être en veille : les nouvelles tentatives couvrent le réveil.
           curl --fail --silent --show-error --max-time 240 \
             --retry 3 --retry-delay 20 --retry-all-errors \
-            -X POST -H "Authorization: Bearer $CRON_SECRET" \
+            -X POST -H "Authorization: Bearer $JETON" \
             "$APP_URL/api/internal/passe"
+          echo
+
+      - name: Rattrapage de l'historique
+        if: ${{ env.MODE == 'rattrapage' }}
+        env:
+          JETON: ${{ steps.oidc.outputs.jeton }}
+        run: |
+          curl --fail --silent --show-error --max-time 600 \
+            --retry 2 --retry-delay 20 --retry-all-errors \
+            -X POST -H "Authorization: Bearer $JETON" -H "Content-Type: application/json" \
+            -d "{\"depuis\":\"$DEPUIS\"}" \
+            "$APP_URL/api/internal/rattrapage"
           echo

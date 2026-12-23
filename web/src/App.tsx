@@ -61,7 +61,7 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
         <Routes>
           <Route path="/" element={<Global />} />
           <Route path="/pages" element={<PagesListe />} />
-          <Route path="/pages/:code" element={<PageDetail />} />
+          <Route path="/pages/:code" element={<PageDetail role={role} />} />
           <Route path="/publications" element={<Publications />} />
           <Route path="/classement" element={<Top />} />
           <Route path="/idees" element={<Idees role={role} />} />

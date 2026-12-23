@@ -9,6 +9,47 @@ function cellule(valeur: unknown): string {
   return /[",\n;]/.test(securise) ? `"${securise.replace(/"/g, '""')}"` : securise;
 }
 
+/** Fuseau d'affichage de l'équipe : les dates des exports sont celles de Madagascar. */
+export const FUSEAU = 'Indian/Antananarivo';
+/** Durée maximale d'un export, en jours. */
+export const PERIODE_MAX_JOURS = 400;
+
+/** Colonnes du fichier des publications, dans l'ordre du tableur. */
+export const COLONNES_PUBLICATIONS = [
+  'Page', 'Code page', 'Date', 'Heure', 'Publiée (UTC)', 'Lien', 'Format', 'Texte',
+  'J’aime', 'Commentaires', 'Partages', 'Vues', 'Portée', 'Taux d’engagement (%)',
+  'Base du taux', 'Abonnés à la capture', 'Statut de capture', 'Métriques indisponibles',
+];
+
+const FORMAT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CODE_PAGE = /^[a-z0-9-]{1,64}$/;
+
+function dateValide(texte: string): boolean {
+  if (!FORMAT_DATE.test(texte)) return false;
+  const d = new Date(`${texte}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === texte;
+}
+
+export type PeriodeExport = { du: string | null; au: string | null; page: string | null };
+export type ResultatPeriode = { ok: true; valeur: PeriodeExport } | { ok: false; erreur: string };
+
+/** Contrôle les paramètres d'export : dates AAAA-MM-JJ existantes, ordre, durée maximale, code de page. */
+export function validerPeriodeExport(entree: { from?: unknown; to?: unknown; page?: unknown }): ResultatPeriode {
+  const lire = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const du = lire(entree.from) || null;
+  const au = lire(entree.to) || null;
+  const page = lire(entree.page) || null;
+  if (du && !dateValide(du)) return { ok: false, erreur: 'Date de début invalide (format AAAA-MM-JJ)' };
+  if (au && !dateValide(au)) return { ok: false, erreur: 'Date de fin invalide (format AAAA-MM-JJ)' };
+  if (du && au) {
+    if (du > au) return { ok: false, erreur: 'La date de fin doit être après la date de début' };
+    const jours = (Date.parse(`${au}T00:00:00Z`) - Date.parse(`${du}T00:00:00Z`)) / 86_400_000;
+    if (jours > PERIODE_MAX_JOURS) return { ok: false, erreur: `Période trop longue : ${PERIODE_MAX_JOURS} jours maximum` };
+  }
+  if (page && !CODE_PAGE.test(page)) return { ok: false, erreur: 'Page inconnue' };
+  return { ok: true, valeur: { du, au, page } };
+}
+
 export function versCsv(colonnes: string[], lignes: Record<string, unknown>[]): string {
   const entete = colonnes.join(';');
   const corps = lignes.map((l) => colonnes.map((c) => cellule(l[c])).join(';'));

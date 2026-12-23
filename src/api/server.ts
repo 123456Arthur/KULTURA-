@@ -7,11 +7,14 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { db } from '../lib/db';
 import { passeDeCollecte } from '../worker/passe';
+import { rattraperTout } from '../worker/index';
+import { verifierJetonGitHub } from '../lib/passe-auth';
 import { aLeRole, creerSession, lireSession, verifierMotDePasse, type Role, type Session } from './auth';
-import { versCsv } from '../lib/exports';
+import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
 import { progressionAbonnes, statutObjectif, scorePage, scoreRelatif } from '../lib/calculs';
+import { enregistrerExpert } from './expert';
 
 export const app = Fastify({ logger: true });
 await app.register(cookie);
@@ -187,7 +190,7 @@ app.get('/api/dashboard/global', async (req, reply) => {
             SUM(m.reach) AS reach, AVG(m.engagement_rate) AS engagement_moyen
        FROM pages pg
        LEFT JOIN posts p ON p.page_id = pg.id AND p.published_at BETWEEN $1 AND $2
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
       WHERE lower(pg.code) <> 'btc'
       GROUP BY pg.id, pg.code, pg.nom, pg.followers_cibles
       ORDER BY pg.nom`,
@@ -281,18 +284,19 @@ app.get('/api/posts', async (req, reply) => {
   const ordre = tris[q.tri ?? 'date'] ?? tris.date;
   const { rows } = await db().query(
     `SELECT p.id, p.published_at, p.permalink, p.caption, p.format, p.capture_status,
+            CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
             pg.code AS page_code, pg.nom AS page_nom,
             m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type, m.donnees_indisponibles
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
       WHERE ($1::text IS NULL OR pg.code = $1)
         AND ($2::timestamptz IS NULL OR p.published_at >= $2)
         AND ($3::timestamptz IS NULL OR p.published_at < $3)
         AND ($4::text IS NULL OR p.format = $4)
       ORDER BY ${ordre}
-      LIMIT 500`,
+      LIMIT 2000`,
     [q.page ?? null, q.from ?? null, q.to ?? null, q.format ?? null],
   );
   return rows;
@@ -302,23 +306,33 @@ app.get('/api/posts', async (req, reply) => {
 app.get('/api/posts/top', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
   const { rows } = await db().query(
-    `SELECT p.id, p.published_at, p.permalink, p.format, pg.nom AS page_nom,
+    `SELECT p.id, p.published_at, p.permalink, p.format, pg.nom AS page_nom, pg.code AS page_code,
+            CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
             m.likes, m.comments, m.shares, m.reach, m.engagement_rate,
+            (COALESCE(m.likes, 0) + COALESCE(m.comments, 0) + COALESCE(m.shares, 0)) AS interactions,
             AVG(m.engagement_rate) OVER (PARTITION BY p.page_id) AS engagement_moyen_page,
+            AVG(COALESCE(m.likes, 0) + COALESCE(m.comments, 0) + COALESCE(m.shares, 0)) OVER (PARTITION BY p.page_id) AS interactions_moyennes_page,
             COUNT(*) OVER (PARTITION BY p.page_id, p.format) AS nb_meme_format
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
-       JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
-      WHERE m.engagement_rate IS NOT NULL
-      ORDER BY m.engagement_rate DESC NULLS LAST, m.reach DESC NULLS LAST
+       JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+      WHERE m.likes IS NOT NULL OR m.engagement_rate IS NOT NULL
+      ORDER BY m.engagement_rate DESC NULLS LAST, interactions DESC, m.reach DESC NULLS LAST
       LIMIT 20`,
   );
   return rows.map((r) => {
     const ecart = r.engagement_moyen_page ? ((Number(r.engagement_rate) / Number(r.engagement_moyen_page)) - 1) * 100 : null;
-    const explication = ecart === null
-      ? 'Donnée indisponible'
-      : `${ecart >= 0 ? '+' : ''}${ecart.toFixed(0)} % d'engagement par rapport à la moyenne de la page, format ${r.format ?? 'À compléter'}.`;
+    const formatTexte = r.format ?? 'À compléter';
+    let explication: string;
+    if (ecart !== null) {
+      explication = `${ecart >= 0 ? '+' : ''}${ecart.toFixed(0)} % d’engagement par rapport à la moyenne de la page, format ${formatTexte}.`;
+    } else if (r.interactions_moyennes_page && Number(r.interactions_moyennes_page) > 0) {
+      const ecartInter = ((Number(r.interactions) / Number(r.interactions_moyennes_page)) - 1) * 100;
+      explication = `${ecartInter >= 0 ? '+' : ''}${ecartInter.toFixed(0)} % d’interactions (réactions, commentaires, partages) par rapport à la moyenne de la page, format ${formatTexte}. Taux d’engagement indisponible : portée absente.`;
+    } else {
+      explication = 'Donnée indisponible';
+    }
     return { ...r, explication };
   });
 });
@@ -387,16 +401,38 @@ app.get('/api/competitors', async (req, reply) => {
 
 app.get('/api/exports/publications.csv', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
+  const periode = validerPeriodeExport(req.query as Record<string, unknown>);
+  if (!periode.ok) return reply.code(400).send({ erreur: periode.erreur });
+  const { du, au, page } = periode.valeur;
   const { rows } = await db().query(
-    `SELECT pg.nom AS page, p.published_at, p.permalink, p.format,
-            m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type
-       FROM posts p JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture = 'J+36h'
-      ORDER BY p.published_at DESC`);
-  const colonnes = ['page', 'published_at', 'permalink', 'format', 'likes', 'comments', 'shares', 'views', 'reach', 'engagement_rate', 'denominateur_type'];
+    `SELECT pg.nom AS "Page", pg.code AS "Code page",
+            to_char(p.published_at AT TIME ZONE $4, 'YYYY-MM-DD') AS "Date",
+            to_char(p.published_at AT TIME ZONE $4, 'HH24:MI') AS "Heure",
+            p.published_at,
+            p.permalink AS "Lien", COALESCE(p.format, 'À compléter') AS "Format", COALESCE(p.caption, 'À compléter') AS "Texte",
+            m.likes AS "J’aime", m.comments AS "Commentaires", m.shares AS "Partages",
+            m.views AS "Vues", m.reach AS "Portée",
+            replace(to_char(round(m.engagement_rate * 100, 2), 'FM990.00'), '.', ',') AS "Taux d’engagement (%)",
+            CASE m.denominateur_type WHEN 'portee' THEN 'portée' WHEN 'abonnes' THEN 'abonnés' END AS "Base du taux",
+            m.followers_at_capture AS "Abonnés à la capture",
+            p.capture_status AS "Statut de capture",
+            array_to_string(m.donnees_indisponibles, ', ') AS "Métriques indisponibles"
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+      WHERE ($1::date IS NULL OR p.published_at >= ($1::date)::timestamp AT TIME ZONE $4)
+        AND ($2::date IS NULL OR p.published_at < (($2::date) + 1)::timestamp AT TIME ZONE $4)
+        AND ($3::text IS NULL OR pg.code = $3)
+      ORDER BY p.published_at ASC`,
+    [du, au, page, FUSEAU],
+  );
+  const nomFichier = `publications_${du ?? 'tout'}_${au ?? 'tout'}${page ? `_${page}` : ''}.csv`;
   reply.header('Content-Type', 'text/csv; charset=utf-8');
-  reply.header('Content-Disposition', 'attachment; filename="publications.csv"');
-  return versCsv(colonnes, rows.map((r) => ({ ...r, published_at: new Date(r.published_at).toISOString() })));
+  reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);
+  return versCsv(
+    COLONNES_PUBLICATIONS,
+    rows.map((r) => ({ ...r, 'Publiée (UTC)': new Date(r.published_at).toISOString() })),
+  );
 });
 
 /**
@@ -404,18 +440,33 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
  * Jamais accessible par une session utilisateur.
  */
 let passeEnCours = false;
-app.post('/api/internal/passe', async (req, reply) => {
-  const secret = process.env.CRON_SECRET ?? '';
-  if (secret.length < 32) return reply.code(503).send({ erreur: 'CRON_SECRET non configuré' });
+const FUSEAU_RATTRAPAGE = '+03:00';
 
+/** Date de début du rattrapage (AAAA-MM-JJ, fuseau d'Antananarivo). Par défaut : 1er novembre 2026. */
+function dateDeRattrapage(valeur: unknown): Date | null {
+  const texte = typeof valeur === 'string' && valeur.trim() !== '' ? valeur.trim() : '2026-11-01';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texte)) return null;
+  const date = new Date(`${texte}T00:00:00${FUSEAU_RATTRAPAGE}`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Appels planifiés : jeton OIDC GitHub (sans secret), CRON_SECRET seulement en secours. */
+async function autoriserAppelPlanifie(req: any): Promise<boolean> {
   const entete = req.headers.authorization ?? '';
   const jeton = entete.startsWith('Bearer ') ? entete.slice('Bearer '.length) : '';
+  if (jeton === '') return false;
+  if (jeton.split('.').length === 3 && (await verifierJetonGitHub(jeton))) return true;
+  const secret = process.env.CRON_SECRET ?? '';
+  if (secret.length < 32) return false;
   const empreinte = (valeur: string) => createHash('sha256').update(valeur).digest();
-  if (!timingSafeEqual(empreinte(jeton), empreinte(secret))) {
-    return reply.code(401).send({ erreur: 'Non autorisé' });
-  }
-  if (passeEnCours) return reply.code(409).send({ erreur: 'Une passe est déjà en cours' });
+  return timingSafeEqual(empreinte(jeton), empreinte(secret));
+}
 
+let rattrapageEnCours = false;
+
+app.post('/api/internal/passe', async (req, reply) => {
+  if (!(await autoriserAppelPlanifie(req))) return reply.code(401).send({ erreur: 'Non autorisé' });
+  if (passeEnCours) return reply.code(409).send({ erreur: 'Une passe est déjà en cours' });
   passeEnCours = true;
   try {
     return await passeDeCollecte();
@@ -423,6 +474,22 @@ app.post('/api/internal/passe', async (req, reply) => {
     passeEnCours = false;
   }
 });
+
+/** Rattrapage de l'historique : publications depuis une date, sans doublon. Lancé depuis GitHub Actions (mode rattrapage). */
+app.post('/api/internal/rattrapage', async (req, reply) => {
+  if (!(await autoriserAppelPlanifie(req))) return reply.code(401).send({ erreur: 'Non autorisé' });
+  const depuis = dateDeRattrapage((req.body as { depuis?: unknown } | undefined)?.depuis);
+  if (!depuis) return reply.code(400).send({ erreur: 'Date invalide (AAAA-MM-JJ).' });
+  if (rattrapageEnCours) return reply.code(409).send({ erreur: 'Un rattrapage est déjà en cours' });
+  rattrapageEnCours = true;
+  try {
+    return await rattraperTout(depuis);
+  } finally {
+    rattrapageEnCours = false;
+  }
+});
+
+enregistrerExpert(app, exiger);
 
 // Le site React (web/dist) est servi par la même application.
 const DOSSIER_SITE = fileURLToPath(new URL('../../web/dist/', import.meta.url));

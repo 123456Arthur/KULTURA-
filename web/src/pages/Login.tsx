@@ -26,9 +26,9 @@ export default function Login({ onConnecte }: { onConnecte: (role: string) => vo
 
   return (
     <div className="connexion-fond">
-      <div className="orbe" style={{ width: 440, height: 440, background: '#6d5cff', top: '-14%', left: '-8%' }} />
-      <div className="orbe" style={{ width: 400, height: 400, background: '#14b8a6', bottom: '-16%', right: '-6%', animationDelay: '-6s' }} />
-      <div className="orbe" style={{ width: 260, height: 260, background: '#f59e0b', top: '42%', right: '20%', opacity: 0.35, animationDelay: '-11s' }} />
+      <div className="orbe" style={{ width: 440, height: 440, background: '#0057ff', top: '-14%', left: '-8%' }} />
+      <div className="orbe" style={{ width: 400, height: 400, background: '#e10600', bottom: '-16%', right: '-6%', animationDelay: '-6s' }} />
+      <div className="orbe" style={{ width: 260, height: 260, background: '#ffd000', top: '42%', right: '20%', opacity: 0.35, animationDelay: '-11s' }} />
       <form className="connexion" onSubmit={envoyer}>
         <div className="marque">
           <div className="marque-logo" />

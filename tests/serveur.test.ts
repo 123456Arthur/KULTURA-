@@ -47,7 +47,7 @@ describe('Passe de collecte déclenchée par le planificateur', () => {
     expect(r.statusCode).toBe(401);
   });
 
-  it('reste indisponible si CRON_SECRET est trop court', async () => {
+  it('refuse l’accès si CRON_SECRET est trop court et si le jeton n’est pas un jeton GitHub valide', async () => {
     const avant = process.env.CRON_SECRET;
     process.env.CRON_SECRET = 'court';
     const r = await app.inject({
@@ -56,7 +56,7 @@ describe('Passe de collecte déclenchée par le planificateur', () => {
       headers: { authorization: 'Bearer court' },
     });
     process.env.CRON_SECRET = avant;
-    expect(r.statusCode).toBe(503);
+    expect(r.statusCode).toBe(401);
   });
 });
 

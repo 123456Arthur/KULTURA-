@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowLeft } from 'lucide-react';
 import { A_COMPLETER, TZ, nombre, pourcentage } from '../api';
 import { CartePhoto, FenetrePublication, type Publication } from '../Galerie';
+import PanneauExpert from '../expert/PanneauExpert';
+import { AjoutPhoto, peutEditer } from '../photos';
 import { Avatar, Barre, Chargement, Erreur, Kpi, Photo, Statut, Vide, useDonnees } from '../ui';
 
 type Detail = {
@@ -14,17 +15,23 @@ type Detail = {
     a_photo_profil: boolean; a_photo_couverture: boolean;
   };
   objectifs: { periode_debut: string | null; periode_fin: string | null; cible_followers: number | null }[];
-  evolution: { jour: string; followers: number | null }[];
+};
+
+type ExpertResume = {
+  page: { dateCible: string | null };
+  objectif: { enRetard: boolean | null; dateCible: string | null } | null;
 };
 
 const dateCourte = (valeur: string | null) =>
   valeur ? new Date(valeur).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: TZ }) : A_COMPLETER;
 
-export default function PageDetail() {
+export default function PageDetail({ role }: { role: string }) {
   const { code = '' } = useParams();
   const detail = useDonnees<Detail>(`/pages/${encodeURIComponent(code)}/dashboard`);
   const posts = useDonnees<Publication[]>(`/posts?page=${encodeURIComponent(code)}`);
+  const expert = useDonnees<ExpertResume>(`/pages/${encodeURIComponent(code)}/expert`);
   const [ouverte, setOuverte] = useState<Publication | null>(null);
+  const [versionPhoto, setVersionPhoto] = useState(0);
 
   const retour = (
     <Link to="/pages" className="lien-discret" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 16 }}>
@@ -35,17 +42,19 @@ export default function PageDetail() {
   if (detail.erreur) return <>{retour}<Erreur texte={detail.erreur} /></>;
   if (!detail.donnees) return <>{retour}<Chargement n={2} /></>;
 
-  const { page, objectifs, evolution } = detail.donnees;
+  const { page, objectifs } = detail.donnees;
   const publications = posts.donnees ?? [];
-  const libelleJour = (iso: string) =>
-    new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', timeZone: TZ });
+  // Un seul calcul du statut et de l’échéance : ceux du tableau expert, affichés aussi en haut de page.
+  const enRetard = expert.donnees?.objectif?.enRetard ?? null;
+  const statutAffiche = enRetard === null ? page.statut_objectif : enRetard ? 'en_retard' : 'dans_les_temps';
+  const echeance = objectifs[0]?.periode_fin ?? expert.donnees?.objectif?.dateCible ?? expert.donnees?.page.dateCible ?? null;
 
   return (
     <>
       {retour}
       <section className="heros">
         <Photo
-          src={page.a_photo_couverture ? `/api/medias/pages/${page.code}/couverture` : null}
+          src={page.a_photo_couverture ? `/api/medias/pages/${page.code}/couverture?v=${versionPhoto}` : null}
           code={page.code}
           className="heros-image"
         />
@@ -53,18 +62,34 @@ export default function PageDetail() {
           <Avatar
             code={page.code}
             nom={page.nom}
-            src={page.a_photo_profil ? `/api/medias/pages/${page.code}/profil` : null}
+            src={page.a_photo_profil ? `/api/medias/pages/${page.code}/profil?v=${versionPhoto}` : null}
             grand
           />
           <div style={{ flex: 1, minWidth: 220 }}>
             <div className="eyebrow">{page.domaine ?? A_COMPLETER}</div>
             <h1>{page.nom}</h1>
             <div className="heros-meta">
-              <Statut valeur={page.statut_objectif} />
+              <Statut valeur={statutAffiche} />
               <span className="tag">
                 {page.statut === 'actif' ? 'Collecte active' : page.acces_configure ? 'Token enregistré' : 'En attente d’accès'}
               </span>
             </div>
+            {peutEditer(role) && (
+              <div className="actions-photo">
+                <AjoutPhoto
+                  chemin={`/medias/pages/${page.code}/profil`}
+                  libelle="Changer la photo de profil"
+                  petit
+                  onAjoutee={() => { setVersionPhoto((v) => v + 1); detail.recharger(); }}
+                />
+                <AjoutPhoto
+                  chemin={`/medias/pages/${page.code}/couverture`}
+                  libelle="Changer la couverture"
+                  petit
+                  onAjoutee={() => { setVersionPhoto((v) => v + 1); detail.recharger(); }}
+                />
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -75,7 +100,7 @@ export default function PageDetail() {
           valeur={page.followers_actuels === null ? null : nombre(page.followers_actuels)}
           detail={page.followers_initiaux === null ? undefined : `Départ : ${nombre(page.followers_initiaux)}`}
         />
-        <Kpi libelle="Objectif" valeur={nombre(page.followers_cibles)} detail={`Échéance : ${objectifs[0]?.periode_fin ? dateCourte(objectifs[0].periode_fin) : A_COMPLETER}`} />
+        <Kpi libelle="Objectif" valeur={nombre(page.followers_cibles)} detail={`Échéance : ${echeance ? dateCourte(echeance) : A_COMPLETER}`} />
         <Kpi libelle="Progression" valeur={pourcentage(page.progression)} detail="Vers l’objectif d’abonnés" />
       </section>
 
@@ -89,37 +114,12 @@ export default function PageDetail() {
         </p>
       </section>
 
-      <section className="section">
-        <div className="section-entete">
-          <h2>Évolution des abonnés</h2>
-          <span className="discret">{evolution.length} relevé{evolution.length > 1 ? 's' : ''}</span>
-        </div>
-        <div className="carte" style={{ height: 300, padding: 16 }}>
-          {evolution.length < 2 ? (
-            <Vide titre="Pas encore assez de relevés">La courbe apparaît après au moins deux relevés automatiques.</Vide>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={evolution.map((e) => ({ jour: libelleJour(e.jour), followers: e.followers }))}>
-                <defs>
-                  <linearGradient id="courbe" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#8b9cff" stopOpacity={0.5} />
-                    <stop offset="100%" stopColor="#8b9cff" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                <XAxis dataKey="jour" stroke="#7f8aa3" tickLine={false} axisLine={false} fontSize={12} />
-                <YAxis stroke="#7f8aa3" tickLine={false} axisLine={false} fontSize={12} width={64} tickFormatter={(v) => nombre(Number(v))} />
-                <Tooltip
-                  contentStyle={{ background: '#0b1222', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12 }}
-                  labelStyle={{ color: '#aab3c7' }}
-                  formatter={(valeur) => [nombre(Number(valeur)), 'Abonnés']}
-                />
-                <Area type="monotone" dataKey="followers" stroke="#8b9cff" strokeWidth={2.5} fill="url(#courbe)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
-        </div>
-      </section>
+      <PanneauExpert
+        code={page.code}
+        role={role}
+        publications={publications}
+        onPhotoAjoutee={() => posts.recharger()}
+      />
 
       <section className="section">
         <div className="section-entete"><h2>Objectifs</h2></div>
@@ -163,7 +163,7 @@ export default function PageDetail() {
         )}
       </section>
 
-      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} />}
+      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} />}
     </>
   );
 }

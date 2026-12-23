@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { ImageOff } from 'lucide-react';
 import { A_COMPLETER, dateLocale, nombre, tauxEng } from '../api';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
-import { FenetrePublication, type Publication } from '../Galerie';
+import { FenetrePublication, ImagePublication, sourceImage, type Publication } from '../Galerie';
 
 export default function Top() {
   const classement = useDonnees<Publication[]>('/posts/top');
@@ -14,7 +13,7 @@ export default function Top() {
       <Entete
         eyebrow="Classement"
         titre="Les publications qui ont le plus marché"
-        sous="Classées par taux d’engagement. Chaque explication compare la publication à la moyenne de sa page."
+        sous="Classées par taux d’engagement quand il est disponible, sinon par interactions (réactions, commentaires, partages). Chaque explication compare la publication à la moyenne de sa page."
       />
       {classement.erreur && <Erreur texte={classement.erreur} />}
       {!liste && !classement.erreur && <Chargement n={3} />}
@@ -29,22 +28,14 @@ export default function Top() {
             <article key={p.id} className="carte rang">
               <div className="numero">{i + 1}</div>
               <div className="vignette">
-                {p.a_photo ? (
-                  <img src={`/api/medias/posts/${p.id}`} alt="" loading="lazy" />
-                ) : (
-                  <div className="sans-image" style={{
-                    width: '100%', height: '100%', display: 'grid', placeItems: 'center',
-                    background: 'linear-gradient(135deg, #1d2a57, #0e3d47)', color: 'var(--texte-2)',
-                  }}>
-                    <ImageOff />
-                  </div>
-                )}
+                <ImagePublication src={sourceImage(p)} code={p.page_code} />
               </div>
               <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
                 <div className="eyebrow" style={{ margin: 0 }}>{p.page_nom} · {p.format ?? A_COMPLETER}</div>
                 <div className="discret">{dateLocale(p.published_at)}</div>
                 <p style={{ lineHeight: 1.5 }}>{p.explication ?? 'Donnée indisponible'}</p>
                 <div className="chiffres-duo">
+                  <span>Interactions <strong>{p.interactions == null ? 'Donnée indisponible' : nombre(p.interactions)}</strong></span>
                   <span>Engagement <strong>{p.engagement_rate == null ? 'Donnée indisponible' : tauxEng(p.engagement_rate)}</strong></span>
                   <span>Portée <strong>{p.reach == null ? 'Donnée indisponible' : nombre(p.reach)}</strong></span>
                   <span>J’aime <strong>{p.likes == null ? 'Donnée indisponible' : nombre(p.likes)}</strong></span>
@@ -57,7 +48,7 @@ export default function Top() {
           ))}
         </div>
       )}
-      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} />}
+      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => classement.recharger()} />}
     </>
   );
 }
