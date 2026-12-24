@@ -57,11 +57,7 @@ p { margin: 0; }
 }
 .marque { display: flex; align-items: center; gap: 11px; padding: 6px 10px 26px; font-weight: 800; letter-spacing: -0.01em; }
 .marque small { display: block; color: var(--discret); font-weight: 500; font-size: 0.74rem; margin-top: 2px; }
-.marque-logo {
-  width: 34px; height: 34px; border-radius: 9px; flex: none;
-  background: linear-gradient(180deg, #c2553a 0 33%, #1f5c46 33% 66%, #e0a83f 66%);
-  box-shadow: 0 8px 18px -10px rgba(13, 17, 23, 0.6);
-}
+.connexion-logo { width: min(300px, 100%); height: auto; }
 .menu a, .menu button.lien {
   display: flex; align-items: center; gap: 12px;
   padding: 10px 12px; border-radius: 10px;
@@ -450,7 +446,7 @@ button svg, .bouton svg { width: 17px; height: 17px; }
 .menu::-webkit-scrollbar { display: none; }
 .marque { padding: 0 14px 0 0; flex: none; font-family: var(--serif); font-size: 1.1rem; font-weight: 600; }
 .marque small { font-family: var(--texte); }
-.marque-logo { width: 30px; height: 30px; }
+.marque-image { height: 40px; width: auto; }
 .menu a, .menu button.lien { padding: 8px 14px; border-radius: 999px; flex: none; white-space: nowrap; font-size: 0.9rem; border: 1px solid transparent; }
 .menu a:hover, .menu button.lien:hover { border-color: var(--bordure-forte); background: var(--surface); }
 .menu a.actif { background: var(--rouge); color: #fff; font-weight: 650; box-shadow: none; }

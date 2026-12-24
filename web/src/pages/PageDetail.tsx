@@ -156,7 +156,7 @@ export default function PageDetail({ role }: { role: string }) {
           </Vide>
         ) : (
           <div className="galerie">
-            {publications.slice(0, 12).map((p) => (
+            {publications.map((p) => (
               <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />
             ))}
           </div>

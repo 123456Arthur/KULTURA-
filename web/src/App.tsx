@@ -47,8 +47,7 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
     <div className="layout">
       <nav className="menu" aria-label="Navigation principale">
         <div className="marque">
-          <div className="marque-logo" />
-          <div>Pilotage<small>Réseaux · 7 pages</small></div>
+          <img className="marque-image" src="/logo-marque.png" alt="Pilotage des réseaux" width={1537} height={290} />
         </div>
         {liens.map((l) => (
           <NavLink key={l.to} to={l.to} end={l.fin} className={({ isActive }) => (isActive ? 'actif' : undefined)}>

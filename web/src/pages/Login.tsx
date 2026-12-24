@@ -30,10 +30,7 @@ export default function Login({ onConnecte }: { onConnecte: (role: string) => vo
       <div className="orbe" style={{ width: 400, height: 400, background: '#c2553a', bottom: '-16%', right: '-6%', animationDelay: '-6s' }} />
       <div className="orbe" style={{ width: 260, height: 260, background: '#e0a83f', top: '42%', right: '20%', opacity: 0.35, animationDelay: '-11s' }} />
       <form className="connexion" onSubmit={envoyer}>
-        <div className="marque">
-          <div className="marque-logo" />
-          <div>Pilotage<small>Réseaux · 7 pages Facebook</small></div>
-        </div>
+        <img className="connexion-logo" src="/logo-pilotage.png" alt="Pilotage. Voir. Comprendre. Piloter." width={1537} height={366} />
         <div>
           <h1>Bienvenue</h1>
           <p className="sous-titre">Connecte-toi pour suivre les performances de tes pages.</p>
