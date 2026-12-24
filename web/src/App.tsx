@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Radar, Settings, Trophy } from 'lucide-react';
+import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
 import { api } from './api';
 import Login from './pages/Login';
 import Global from './pages/Global';
@@ -12,6 +12,9 @@ import Idees from './pages/Idees';
 import Concurrents from './pages/Concurrents';
 import Alertes from './pages/Alertes';
 import Reglages from './pages/Reglages';
+import Coach from './pages/Coach';
+import Agents from './pages/Agents';
+import Studio from './pages/Studio';
 
 function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void }) {
   const { pathname } = useLocation();
@@ -22,9 +25,12 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
   }, [pathname]);
 
   const liens = [
-    { to: '/', libelle: 'Accueil', icone: <LayoutDashboard />, fin: true },
+    { to: '/', libelle: 'Tableau de bord', icone: <LayoutDashboard />, fin: true },
     { to: '/pages', libelle: 'Pages', icone: <Layers /> },
     { to: '/publications', libelle: 'Publications', icone: <Images /> },
+    { to: '/coach', libelle: 'Mon coach', icone: <Target /> },
+    { to: '/agents', libelle: 'Agents IA', icone: <Bot /> },
+    { to: '/studio', libelle: 'Studio visuel', icone: <Palette /> },
     { to: '/classement', libelle: 'Classement', icone: <Trophy /> },
     { to: '/idees', libelle: 'Idées', icone: <Lightbulb /> },
     { to: '/concurrents', libelle: 'Veille', icone: <Radar /> },
@@ -63,6 +69,9 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
           <Route path="/pages" element={<PagesListe />} />
           <Route path="/pages/:code" element={<PageDetail role={role} />} />
           <Route path="/publications" element={<Publications />} />
+          <Route path="/coach" element={<Coach />} />
+          <Route path="/agents" element={<Agents />} />
+          <Route path="/studio" element={<Studio />} />
           <Route path="/classement" element={<Top />} />
           <Route path="/idees" element={<Idees role={role} />} />
           <Route path="/concurrents" element={<Concurrents />} />

@@ -9,6 +9,7 @@ import { ImagePublication, sourceImage, type Publication } from '../Galerie';
 import { Erreur, Statut, Vide, palette, useDonnees } from '../ui';
 import { versJpeg } from '../photos';
 import './expert.css';
+import { Parcours } from './Parcours';
 
 type PubExpert = {
   id: string; publieeAt: string; jour: string; heure: number; jourSemaine: number; format: string | null;
@@ -85,6 +86,7 @@ export default function PanneauExpert({ code, role, publications, onPhotoAjoutee
             </button>
           ))}
         </div>
+        {expert.donnees && <Parcours objectif={expert.donnees.objectif} />}
       </div>
 
       {expert.erreur && <Erreur texte={expert.erreur} />}
@@ -237,8 +239,8 @@ function Courbes({ x }: { x: Expert }) {
               <AreaChart data={abonnes}>
                 <defs>
                   <linearGradient id="courbe-expert" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#0057ff" stopOpacity={0.5} />
-                    <stop offset="100%" stopColor="#0057ff" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#1f5c46" stopOpacity={0.5} />
+                    <stop offset="100%" stopColor="#1f5c46" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="rgba(13,17,23,0.08)" vertical={false} />
@@ -246,10 +248,10 @@ function Courbes({ x }: { x: Expert }) {
                 <YAxis stroke="#7b8494" tickLine={false} axisLine={false} fontSize={11} width={58} tickFormatter={(v) => nombre(Number(v))} />
                 <Tooltip contentStyle={STYLE_INFOBULLE} labelStyle={{ color: '#4b5563' }} formatter={(v) => [nombre(Number(v)), 'Abonnés']} />
                 {x.percees.map((p) => (
-                  <ReferenceLine key={p.jour} x={etiquette(p.jour)} stroke="#e10600" strokeDasharray="4 4"
-                    label={{ value: `+${p.gain}`, fill: '#e10600', fontSize: 12, position: 'top' }} />
+                  <ReferenceLine key={p.jour} x={etiquette(p.jour)} stroke="#c2553a" strokeDasharray="4 4"
+                    label={{ value: `+${p.gain}`, fill: '#c2553a', fontSize: 12, position: 'top' }} />
                 ))}
-                <Area type="monotone" dataKey="abonnes" stroke="#0057ff" strokeWidth={2.5} fill="url(#courbe-expert)" />
+                <Area type="monotone" dataKey="abonnes" stroke="#1f5c46" strokeWidth={2.5} fill="url(#courbe-expert)" />
               </AreaChart>
             </ResponsiveContainer>
           )}
@@ -269,7 +271,7 @@ function Courbes({ x }: { x: Expert }) {
                 <XAxis dataKey="libelle" stroke="#7b8494" tickLine={false} axisLine={false} fontSize={11} minTickGap={24} />
                 <YAxis stroke="#7b8494" tickLine={false} axisLine={false} fontSize={11} width={32} allowDecimals={false} />
                 <Tooltip contentStyle={STYLE_INFOBULLE} labelStyle={{ color: '#4b5563' }} formatter={(v) => [nombre(Number(v)), 'Publications']} cursor={{ fill: 'rgba(13,17,23,0.04)' }} />
-                <Bar dataKey="publications" fill="#0057ff" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="publications" fill="#1f5c46" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -330,7 +332,7 @@ function Creneaux({ x }: { x: Expert }) {
                     key={`c${c.heure}`}
                     className={`hm-case${vide ? ' vide' : ''}`}
                     title={infobulle}
-                    style={vide ? undefined : { background: `rgba(0, 87, 255, ${intensite.toFixed(2)})` }}
+                    style={vide ? undefined : { background: `rgba(31, 92, 70, ${intensite.toFixed(2)})` }}
                   />
                 );
               })}

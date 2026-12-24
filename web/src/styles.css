@@ -303,7 +303,7 @@ input, select, textarea {
   font: inherit; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
 }
 input::placeholder, textarea::placeholder { color: #9aa3b2; }
-input:focus, select:focus, textarea:focus { border-color: var(--bleu); box-shadow: 0 0 0 4px rgba(0, 87, 255, 0.15); }
+input:focus, select:focus, textarea:focus { border-color: var(--bleu); box-shadow: 0 0 0 4px rgba(31, 92, 70, 0.15); }
 textarea { min-height: 96px; resize: vertical; }
 select option { background: #ffffff; }
 

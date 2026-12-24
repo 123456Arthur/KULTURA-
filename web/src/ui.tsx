@@ -5,17 +5,17 @@ import { api, A_COMPLETER, INDISPONIBLE, STATUT_LIBELLE } from './api';
 
 /** Couleurs propres à chaque page (utilisées quand aucune photo n'est disponible). */
 const PALETTES: Record<string, [string, string]> = {
-  'tetik-asako': ['#0057ff', '#0039a6'],
-  'fanilon-mpandraharaha': ['#e10600', '#a80400'],
-  'leadership-training-institute': ['#ffd000', '#a67c00'],
-  'tanana-art-gallery': ['#a80400', '#e10600'],
-  'tsidika': ['#0039a6', '#0057ff'],
-  'tatitra': ['#a67c00', '#ffd000'],
-  'natiora-kely': ['#0057ff', '#ffd000'],
+  'tetik-asako': ['#1f5c46', '#173f32'],
+  'fanilon-mpandraharaha': ['#c2553a', '#9c3f27'],
+  'leadership-training-institute': ['#e0a83f', '#8f6410'],
+  'tanana-art-gallery': ['#9c3f27', '#c2553a'],
+  'tsidika': ['#173f32', '#1f5c46'],
+  'tatitra': ['#8f6410', '#e0a83f'],
+  'natiora-kely': ['#1f5c46', '#e0a83f'],
 };
 
 export function palette(code: string): CSSProperties {
-  const [c1, c2] = PALETTES[code] ?? ['#0057ff', '#e10600'];
+  const [c1, c2] = PALETTES[code] ?? ['#1f5c46', '#c2553a'];
   const variables: Record<string, string> = { '--c1': c1, '--c2': c2 };
   return variables as CSSProperties;
 }
