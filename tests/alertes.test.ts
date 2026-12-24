@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { ajouterJours, calculerObjectif } from '../src/lib/analyse';
+import {
+  HISTORIQUE_MIN_JOURS,
+  extraitAccroche,
+  messageObjectif,
+  objectifEnRetardActif,
+  pageSilencieuse,
+  publicationForte,
+} from '../src/lib/alertes';
+
+const maintenant = new Date('2026-12-24T09:00:00Z');
+const JOUR = 86_400_000;
+
+describe('alertes : page silencieuse', () => {
+  it('ne signale rien pour une page sans publication', () => {
+    expect(pageSilencieuse(null, maintenant)).toBeNull();
+  });
+
+  it('signale une page qui n’a pas publié depuis plus de 7 jours', () => {
+    expect(pageSilencieuse(new Date(maintenant.getTime() - 8 * JOUR), maintenant)).toBe(true);
+  });
+
+  it('ne signale pas une page qui a publié il y a 6 jours', () => {
+    expect(pageSilencieuse(new Date(maintenant.getTime() - 6 * JOUR), maintenant)).toBe(false);
+  });
+});
+
+describe('alertes : publication forte', () => {
+  const autres = [0.008, 0.007, 0.009, 0.008, 0.008, 0.0075];
+
+  it('signale une publication à au moins deux fois la moyenne des autres', () => {
+    expect(publicationForte(0.02, autres)).toBe(true);
+  });
+
+  it('ne signale pas une publication proche de la moyenne', () => {
+    expect(publicationForte(0.012, autres)).toBe(false);
+  });
+
+  it('ne calcule rien avec moins de 5 autres publications', () => {
+    expect(publicationForte(0.05, [0.008, 0.009, 0.007, 0.008])).toBe(false);
+  });
+
+  it('ne signale pas une publication sans taux (donnée indisponible)', () => {
+    expect(publicationForte(null, autres)).toBe(false);
+  });
+});
+
+describe('alertes : objectif en retard', () => {
+  // 20 jours de relevés, +1 abonné par jour : le rythme est trop faible pour la date cible.
+  const serie = Array.from({ length: 20 }, (_, i) => ({ jour: ajouterJours('2026-12-05', i), abonnes: 1400 + i }));
+
+  it('signale un retard seulement après au moins 14 jours de relevés', () => {
+    const objectif = calculerObjectif({ serie, cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-24' });
+    expect(objectif.enRetard).toBe(true);
+    expect(objectifEnRetardActif(objectif, HISTORIQUE_MIN_JOURS - 1)).toBe(false);
+    expect(objectifEnRetardActif(objectif, HISTORIQUE_MIN_JOURS)).toBe(true);
+  });
+
+  it('ne signale rien sans date cible', () => {
+    const objectif = calculerObjectif({ serie, cible: 6300, dateCible: null, aujourdHui: '2026-12-24' });
+    expect(objectifEnRetardActif(objectif, 20)).toBe(false);
+  });
+
+  it('écrit le message avec la date cible réelle, sans valeur inventée', () => {
+    const objectif = calculerObjectif({ serie, cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-24' });
+    const texte = messageObjectif('Natiora Kely', objectif);
+    expect(texte).toContain('Natiora Kely');
+    expect(texte).toContain('31/12/2027');
+  });
+});
+
+describe('alertes : accroche des publications', () => {
+  it('remplace une légende absente ou vide par « À compléter »', () => {
+    expect(extraitAccroche(null)).toBe('À compléter');
+    expect(extraitAccroche('   ')).toBe('À compléter');
+  });
+
+  it('raccourcit une légende longue à 80 caractères', () => {
+    const resultat = extraitAccroche('a'.repeat(200));
+    expect(resultat.length).toBe(80);
+    expect(resultat.endsWith('…')).toBe(true);
+  });
+});

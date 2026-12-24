@@ -3,6 +3,9 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+/** Requêtes SQL d'un client de connexion : pool ou client de transaction. */
+export type Requete = Pick<pg.PoolClient, 'query'>;
+
 let pool: pg.Pool | null = null;
 
 export function db(): pg.Pool {

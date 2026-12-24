@@ -15,7 +15,7 @@ import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
 import { progressionAbonnes, statutObjectif, scorePage, scoreRelatif } from '../lib/calculs';
 import { enregistrerExpert } from './expert';
-import { synchroniserAlertesSante } from '../lib/sante';
+import { synchroniserAlertes } from '../lib/alertes';
 import {
   construireSauvegarde,
   ErreurRestauration,
@@ -348,9 +348,9 @@ app.get('/api/posts/top', async (req, reply) => {
 app.get('/api/alerts', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
   try {
-    await synchroniserAlertesSante(new Date());
+    await synchroniserAlertes(new Date());
   } catch (err) {
-    req.log.error({ err }, 'Synchronisation des alertes de santé impossible');
+    req.log.error({ err }, 'Synchronisation des alertes impossible');
   }
   const { rows } = await db().query(
     `SELECT a.id, a.type, a.message, a.statut, a.created_at, pg.code AS page_code
