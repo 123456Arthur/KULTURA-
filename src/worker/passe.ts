@@ -5,6 +5,7 @@ import { db } from '../lib/db';
 import { detecterPublications, snapshotAbonnes, traiterJusquaVide } from './index';
 import { resoudreIdentifiantsManquants } from './resoudre';
 import { cacherPhotos, type ResultatMedias } from './medias';
+import { marquerPasseReussie } from '../lib/sante';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
 
@@ -29,7 +30,11 @@ async function essayer<T>(nom: string, etape: () => Promise<T>): Promise<T | und
 export async function passeDeCollecte(): Promise<ResultatPasse> {
   const debut = Date.now();
   const identifiants = (await essayer('identifiants', resoudreIdentifiantsManquants)) ?? [];
-  await essayer('publications', detecterPublications);
+  // Lire les publications est le premier appel réel à Meta : s'il aboutit, la collecte fonctionne.
+  const publicationsLues = await essayer('publications', async () => {
+    await detecterPublications();
+    return true as const;
+  });
 
   // Abonnés : au plus une fois toutes les 6 h, quelle que soit l'heure de passage.
   const { rows } = await db().query<{ dernier: Date | null }>(
@@ -41,6 +46,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
 
   const photos = (await essayer('photos', cacherPhotos)) ?? null;
   await essayer('captures', () => traiterJusquaVide(150 * 1000));
+  if (publicationsLues) await essayer('sante', () => marquerPasseReussie(new Date()));
 
   return {
     terminee_a: new Date().toISOString(),

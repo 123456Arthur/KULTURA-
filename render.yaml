@@ -37,8 +37,9 @@ services:
         generateValue: true
       - key: SESSION_HEURES
         value: "12"
+      # Version de la Graph API : à revérifier chaque année (v21.0 est retirée le 21/01/2027).
       - key: META_GRAPH_VERSION
-        value: v21.0
+        value: v26.0
       # À saisir dans Render (Environment) au premier déploiement.
       - key: ADMIN_EMAIL
         sync: false

@@ -15,6 +15,14 @@ import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
 import { progressionAbonnes, statutObjectif, scorePage, scoreRelatif } from '../lib/calculs';
 import { enregistrerExpert } from './expert';
+import { synchroniserAlertesSante } from '../lib/sante';
+import {
+  construireSauvegarde,
+  ErreurRestauration,
+  restaurerSauvegarde,
+  verifierSauvegarde,
+  type SauvegardeDonnees,
+} from '../lib/sauvegarde';
 
 export const app = Fastify({ logger: true });
 await app.register(cookie);
@@ -339,6 +347,11 @@ app.get('/api/posts/top', async (req, reply) => {
 
 app.get('/api/alerts', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
+  try {
+    await synchroniserAlertesSante(new Date());
+  } catch (err) {
+    req.log.error({ err }, 'Synchronisation des alertes de santé impossible');
+  }
   const { rows } = await db().query(
     `SELECT a.id, a.type, a.message, a.statut, a.created_at, pg.code AS page_code
        FROM alerts a LEFT JOIN pages pg ON pg.id = a.page_id
@@ -397,6 +410,32 @@ app.get('/api/competitors', async (req, reply) => {
   const groupes: Record<string, unknown[]> = {};
   for (const r of rows) (groupes[r.domaine] ??= []).push(r);
   return groupes;
+});
+
+/** Sauvegarde complète (administrateur) : toutes les données, sauf comptes et sessions. */
+app.get('/api/sauvegarde', async (req, reply) => {
+  if (!exiger(req, reply, 'administrateur')) return;
+  const sauvegarde = await construireSauvegarde();
+  reply.header('Content-Disposition', `attachment; filename="sauvegarde-pilotage-${sauvegarde.cree_le.slice(0, 10)}.json"`);
+  reply.header('Cache-Control', 'no-store');
+  return sauvegarde;
+});
+
+/** Restauration (administrateur) : n'ajoute que les lignes absentes, dans une seule transaction. */
+app.post('/api/sauvegarde/restauration', { bodyLimit: 120 * 1024 * 1024 }, async (req, reply) => {
+  const s = exiger(req, reply, 'administrateur');
+  if (!s) return;
+  const erreurs = verifierSauvegarde(req.body);
+  if (erreurs.length > 0) return reply.code(400).send({ erreur: 'Fichier de sauvegarde invalide', details: erreurs });
+  let tables;
+  try {
+    tables = await restaurerSauvegarde(req.body as SauvegardeDonnees);
+  } catch (err) {
+    if (err instanceof ErreurRestauration) return reply.code(409).send({ erreur: err.message });
+    throw err;
+  }
+  await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'sauvegarde_restauree', 'base')`, [s.userId]);
+  return { ok: true, tables };
 });
 
 app.get('/api/exports/publications.csv', async (req, reply) => {

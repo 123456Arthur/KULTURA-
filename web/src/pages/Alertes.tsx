@@ -18,6 +18,8 @@ const LIBELLES: Record<string, string> = {
   collecte_echouee: 'Collecte échouée',
   collecte_en_retry: 'Nouvelle tentative de collecte',
   donnee_indisponible: 'Donnée indisponible',
+  collecte_arretee: 'Collecte arrêtée',
+  base_expiration: 'Base de données à migrer',
 };
 
 const GRAVITE: Record<string, 'haute' | 'moyenne' | 'info'> = {
@@ -26,6 +28,8 @@ const GRAVITE: Record<string, 'haute' | 'moyenne' | 'info'> = {
   capture_tardive: 'moyenne',
   collecte_en_retry: 'info',
   donnee_indisponible: 'info',
+  collecte_arretee: 'haute',
+  base_expiration: 'haute',
 };
 
 export default function Alertes({ role }: { role: string }) {

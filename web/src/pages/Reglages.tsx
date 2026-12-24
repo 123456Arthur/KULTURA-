@@ -99,6 +99,69 @@ function LigneReglages({ page, admin, onEnregistre }: { page: PageReglages; admi
   );
 }
 
+/** Sauvegarde complète : téléchargement, puis restauration qui n'ajoute que les lignes absentes. */
+function SauvegardeComplete({ onRestaure }: { onRestaure: () => void }) {
+  const [fichier, setFichier] = useState<File | null>(null);
+  const [enCours, setEnCours] = useState(false);
+  const [etat, setEtat] = useState<Etat>(null);
+
+  async function restaurer() {
+    if (!fichier) return;
+    const confirme = window.confirm(
+      'Restaurer cette sauvegarde ? Les données déjà présentes sont conservées : seules les lignes absentes sont ajoutées.',
+    );
+    if (!confirme) return;
+    setEnCours(true);
+    setEtat(null);
+    try {
+      const contenu = await fichier.text();
+      const reponse = await fetch('/api/sauvegarde/restauration', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: contenu,
+      });
+      const corps = (await reponse.json().catch(() => ({}))) as {
+        erreur?: string;
+        tables?: Record<string, { ajoutees: number }>;
+      };
+      if (!reponse.ok) throw new Error(corps.erreur ?? 'La restauration a été refusée.');
+      const ajoutees = Object.values(corps.tables ?? {}).reduce((somme, table) => somme + table.ajoutees, 0);
+      setEtat({ type: 'ok', texte: `Restauration terminée : ${nombre(ajoutees)} ligne(s) ajoutée(s).` });
+      setFichier(null);
+      onRestaure();
+    } catch (err) {
+      setEtat({ type: 'erreur', texte: (err as Error).message });
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  return (
+    <div className="sauvegarde">
+      <div className="sauvegarde-bloc">
+        <strong>Télécharger une sauvegarde</strong>
+        <p className="discret">
+          Toutes les données : pages, publications, mesures, photos, alertes et idées. Les comptes et les mots de passe ne sont jamais inclus.
+          Le token Meta reste chiffré : gardez la même clé TOKEN_ENCRYPTION_KEY pour le restaurer.
+        </p>
+        <a className="bouton" href="/api/sauvegarde" download><Download /> Télécharger la sauvegarde (JSON)</a>
+      </div>
+      <div className="sauvegarde-bloc">
+        <strong>Restaurer une sauvegarde</strong>
+        <p className="discret">Les lignes déjà présentes ne sont pas modifiées : la restauration peut être relancée sans créer de doublon.</p>
+        <input type="file" accept="application/json,.json" onChange={(e) => setFichier(e.target.files?.[0] ?? null)} />
+        <div className="ligne-action">
+          <button type="button" onClick={restaurer} disabled={!fichier || enCours}>
+            <Save /> {enCours ? 'Restauration en cours…' : 'Restaurer ce fichier'}
+          </button>
+          {etat && <span className={etat.type === 'ok' ? 'ok' : 'erreur'}>{etat.texte}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Reglages({ role }: { role: string }) {
   const admin = role === 'administrateur';
   const pages = useDonnees<PageReglages[]>('/pages');
@@ -133,6 +196,14 @@ export default function Reglages({ role }: { role: string }) {
           <span className="discret">Les valeurs non collectées sont écrites « Donnée indisponible », jamais 0.</span>
         </div>
       </section>
+      {admin && (
+        <section className="section">
+          <div className="section-entete"><h2>Sauvegarde complète</h2></div>
+          <div className="carte">
+            <SauvegardeComplete onRestaure={pages.recharger} />
+          </div>
+        </section>
+      )}
       <section className="section">
         <div className="section-entete"><h2>Alertes et seuils</h2></div>
         <div className="carte">

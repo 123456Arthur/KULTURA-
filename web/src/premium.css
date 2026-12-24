@@ -1063,3 +1063,27 @@ canvas {
     font-size: 24px;
   }
 }
+
+/* Sauvegarde complète (Réglages) */
+.sauvegarde {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 28px;
+}
+
+.sauvegarde-bloc {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.sauvegarde-bloc > strong {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.sauvegarde-bloc input[type='file'] {
+  font: inherit;
+  color: var(--texte-2);
+}

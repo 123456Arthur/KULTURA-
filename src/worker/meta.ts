@@ -31,7 +31,8 @@ export class MetaApiError extends Error {
   }
 }
 
-const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? 'v21.0';
+// v21.0 est retirée le 21/01/2027 : v26.0 (sortie 29/07/2026) est la version la plus récente.
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? 'v26.0';
 const BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 async function graphGet(path: string, token: string, params: Record<string, string> = {}): Promise<any> {

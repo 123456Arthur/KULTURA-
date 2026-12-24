@@ -1,0 +1,30 @@
+# Entretien mensuel du dépôt : un commit discret le 1er de chaque mois.
+# GitHub désactive les tâches planifiées d'un dépôt public après 60 jours sans activité.
+# Ce commit évite cette désactivation, qui arrêterait la collecte sans bruit.
+name: entretien-depot
+on:
+  schedule:
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  signe-de-vie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enregistrer le signe de vie du dépôt
+        run: |
+          git config user.name "entretien-automatique"
+          git config user.email "entretien-automatique@users.noreply.github.com"
+          git pull --rebase --quiet origin main
+          mkdir -p entretien
+          echo "Dernier entretien automatique : $(date -u +%Y-%m-%dT%H:%M:%SZ)" > entretien/dernier-signe.txt
+          git add entretien/dernier-signe.txt
+          if git diff --cached --quiet; then
+            echo "Rien à enregistrer."
+            exit 0
+          fi
+          git commit --quiet -m "Entretien automatique : signe de vie du dépôt"
+          git push --quiet origin HEAD:main
