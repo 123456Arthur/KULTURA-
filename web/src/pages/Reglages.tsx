@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Download, Save } from 'lucide-react';
-import { A_COMPLETER, api, nombre } from '../api';
+import { A_COMPLETER, api, nombre, type SessionUtilisateur } from '../api';
 import { Avatar, Erreur, Statut, useDonnees } from '../ui';
+import { MonCompte } from './MonCompte';
+import { GestionComptes, JournalSecurite } from './GestionComptes';
 
 type PageReglages = {
   code: string;
@@ -162,7 +164,7 @@ function SauvegardeComplete({ onRestaure }: { onRestaure: () => void }) {
   );
 }
 
-export default function Reglages({ role }: { role: string }) {
+export default function Reglages({ role, moi }: { role: string; moi: SessionUtilisateur }) {
   const admin = role === 'administrateur';
   const pages = useDonnees<PageReglages[]>('/pages');
 
@@ -203,6 +205,28 @@ export default function Reglages({ role }: { role: string }) {
             <SauvegardeComplete onRestaure={pages.recharger} />
           </div>
         </section>
+      )}
+      <section className="section">
+        <div className="section-entete"><h2>Mon compte</h2></div>
+        <div className="carte">
+          <MonCompte moi={moi} />
+        </div>
+      </section>
+      {admin && (
+        <>
+          <section className="section">
+            <div className="section-entete"><h2>Administrateurs et accès</h2></div>
+            <div className="carte">
+              <GestionComptes moi={moi} />
+            </div>
+          </section>
+          <section className="section">
+            <div className="section-entete"><h2>Journal de sécurité</h2></div>
+            <div className="carte">
+              <JournalSecurite />
+            </div>
+          </section>
+        </>
       )}
       <section className="section">
         <div className="section-entete"><h2>Alertes et seuils</h2></div>

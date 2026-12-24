@@ -4,8 +4,8 @@ export const LIBELLE_INDISPONIBLE = 'Donnée indisponible';
 function cellule(valeur: unknown): string {
   if (valeur === null || valeur === undefined) return LIBELLE_INDISPONIBLE;
   const texte = String(valeur);
-  // Protection contre l'injection de formules dans un tableur.
-  const securise = /^[=+\-@]/.test(texte) ? `'${texte}` : texte;
+  // Protection contre l'injection de formules dans un tableur (y compris tabulation et retour chariot en tête).
+  const securise = /^[=+\-@\t\r]/.test(texte) ? `'${texte}` : texte;
   return /[",\n;]/.test(securise) ? `"${securise.replace(/"/g, '""')}"` : securise;
 }
 

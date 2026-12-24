@@ -1,0 +1,166 @@
+// Comptes et mots de passe : changement de son propre mot de passe, gestion des comptes par les administrateurs
+// et journal de sécurité. Chaque action sensible est tracée dans audit_logs, sans jamais y écrire de mot de passe.
+import type { FastifyInstance } from 'fastify';
+import { db } from '../lib/db';
+import { auditer } from '../lib/audit';
+import {
+  adresseValide, estRole, genererMotDePasseTemporaire, LONGUEUR_MAX_MOT_DE_PASSE, verifierPolitiqueMotDePasse,
+} from '../lib/securite';
+import {
+  blocageConnexion, creerSession, effacerEchecsConnexion, enregistrerEchecConnexion, hacherMotDePasse,
+  revoquerSessionsDuCompte, SEUIL_COMPTE, verifierMotDePasse, type SessionCourante,
+} from './auth';
+import { poserCookieSession } from './protection';
+
+type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administrateur') => any;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const nomValide = (nom: string): boolean => nom.length >= 2 && nom.length <= 100;
+
+export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
+  // Changement de son propre mot de passe : accessible même quand le changement est obligatoire.
+  app.post('/api/auth/mot-de-passe', async (req, reply) => {
+    const s = req.session as SessionCourante | null;
+    if (!s) return reply.code(401).send({ erreur: 'Non authentifié' });
+    const { actuel, nouveau } = (req.body ?? {}) as { actuel?: unknown; nouveau?: unknown };
+    if (typeof actuel !== 'string' || typeof nouveau !== 'string') {
+      return reply.code(400).send({ erreur: 'Données invalides' });
+    }
+    const cle = `compte:${s.userId}`;
+    const minutes = await blocageConnexion([cle]);
+    if (minutes !== null) {
+      return reply.code(429).send({ erreur: `Trop de tentatives. Réessaie dans ${minutes} minute(s).` });
+    }
+    const u = (await db().query(`SELECT password_hash FROM users WHERE id = $1 AND actif`, [s.userId])).rows[0];
+    if (!u) return reply.code(401).send({ erreur: 'Non authentifié' });
+    const actuelValide = actuel.length <= LONGUEUR_MAX_MOT_DE_PASSE && (await verifierMotDePasse(actuel, u.password_hash));
+    if (!actuelValide) {
+      await enregistrerEchecConnexion([{ cle, seuil: SEUIL_COMPTE }]);
+      return reply.code(403).send({ erreur: 'Le mot de passe actuel est incorrect.' });
+    }
+    await effacerEchecsConnexion(cle);
+    const refus = verifierPolitiqueMotDePasse(nouveau, s.email);
+    if (refus) return reply.code(400).send({ erreur: refus });
+    if (await verifierMotDePasse(nouveau, u.password_hash)) {
+      return reply.code(400).send({ erreur: 'Le nouveau mot de passe doit être différent de l’ancien.' });
+    }
+    await db().query(
+      `UPDATE users SET password_hash = $2, doit_changer_mot_de_passe = false, mot_de_passe_modifie_le = now() WHERE id = $1`,
+      [s.userId, await hacherMotDePasse(nouveau)],
+    );
+    // Tous les appareils sont déconnectés, puis une nouvelle session est ouverte sur celui-ci.
+    await revoquerSessionsDuCompte(s.userId);
+    await auditer(s.userId, 'mot_de_passe_modifie', s.email);
+    poserCookieSession(reply, await creerSession(s.userId));
+    return { ok: true, doitChangerMotDePasse: false };
+  });
+
+  app.get('/api/comptes', async (req, reply) => {
+    if (!exiger(req, reply, 'administrateur')) return;
+    const { rows } = await db().query(
+      `SELECT id, email, nom, role, actif, doit_changer_mot_de_passe, last_login_at, mot_de_passe_modifie_le, created_at
+         FROM users
+        ORDER BY created_at, email`);
+    return rows;
+  });
+
+  app.post('/api/comptes', async (req, reply) => {
+    const s = exiger(req, reply, 'administrateur');
+    if (!s) return;
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const nom = typeof b.nom === 'string' ? b.nom.trim() : '';
+    if (!adresseValide(email)) return reply.code(400).send({ erreur: 'Adresse e-mail invalide.' });
+    if (!nomValide(nom)) return reply.code(400).send({ erreur: 'Le nom doit contenir entre 2 et 100 caractères.' });
+    if (!estRole(b.role)) return reply.code(400).send({ erreur: 'Rôle invalide.' });
+    const role = b.role;
+    const temporaire = genererMotDePasseTemporaire();
+    try {
+      const { rows } = await db().query(
+        `INSERT INTO users (email, nom, password_hash, role, doit_changer_mot_de_passe)
+         VALUES ($1, $2, $3, $4, true)
+         RETURNING id`,
+        [email, nom, await hacherMotDePasse(temporaire), role],
+      );
+      await auditer(s.userId, 'compte_cree', email, { role });
+      return reply.code(201).send({ id: rows[0].id, email, motDePasseTemporaire: temporaire });
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        return reply.code(409).send({ erreur: 'Un compte existe déjà avec cette adresse.' });
+      }
+      throw err;
+    }
+  });
+
+  app.patch('/api/comptes/:id', async (req, reply) => {
+    const s = exiger(req, reply, 'administrateur');
+    if (!s) return;
+    const { id } = req.params as { id: string };
+    if (!UUID.test(id)) return reply.code(404).send({ erreur: 'Compte introuvable.' });
+    const cible = (await db().query(`SELECT id, email, role, actif, nom FROM users WHERE id = $1`, [id])).rows[0];
+    if (!cible) return reply.code(404).send({ erreur: 'Compte introuvable.' });
+
+    const b = (req.body ?? {}) as { role?: unknown; actif?: unknown; nom?: unknown };
+    const role = b.role === undefined ? cible.role : b.role;
+    const actif = b.actif === undefined ? cible.actif : b.actif;
+    const nom = b.nom === undefined ? cible.nom : typeof b.nom === 'string' ? b.nom.trim() : null;
+    if (!estRole(role)) return reply.code(400).send({ erreur: 'Rôle invalide.' });
+    if (typeof actif !== 'boolean') return reply.code(400).send({ erreur: 'Statut invalide.' });
+    if (nom === null || !nomValide(nom)) {
+      return reply.code(400).send({ erreur: 'Le nom doit contenir entre 2 et 100 caractères.' });
+    }
+    if (id === s.userId && (role !== 'administrateur' || !actif)) {
+      return reply.code(400).send({
+        erreur: 'Tu ne peux pas retirer tes propres droits d’administrateur ni désactiver ton compte.',
+      });
+    }
+    const retireUnAdmin = cible.role === 'administrateur' && cible.actif && (role !== 'administrateur' || !actif);
+    if (retireUnAdmin) {
+      const { rows } = await db().query(
+        `SELECT count(*)::int AS n FROM users WHERE role = 'administrateur' AND actif AND id <> $1`,
+        [id],
+      );
+      if (rows[0].n === 0) {
+        return reply.code(400).send({ erreur: 'Il doit rester au moins un administrateur actif.' });
+      }
+    }
+    await db().query(`UPDATE users SET role = $2, actif = $3, nom = $4 WHERE id = $1`, [id, role, actif, nom]);
+    // Un compte désactivé ou dont le rôle change perd ses sessions : l'effet est immédiat.
+    if (!actif || role !== cible.role) await revoquerSessionsDuCompte(id);
+    await auditer(s.userId, 'compte_modifie', cible.email, {
+      role, actif, role_precedent: cible.role, actif_precedent: cible.actif,
+    });
+    return { ok: true };
+  });
+
+  app.post('/api/comptes/:id/reinitialiser', async (req, reply) => {
+    const s = exiger(req, reply, 'administrateur');
+    if (!s) return;
+    const { id } = req.params as { id: string };
+    if (!UUID.test(id)) return reply.code(404).send({ erreur: 'Compte introuvable.' });
+    if (id === s.userId) {
+      return reply.code(400).send({ erreur: 'Pour ton propre compte, utilise « Changer mon mot de passe ».' });
+    }
+    const temporaire = genererMotDePasseTemporaire();
+    const { rows } = await db().query(
+      `UPDATE users SET password_hash = $2, doit_changer_mot_de_passe = true WHERE id = $1 RETURNING email`,
+      [id, await hacherMotDePasse(temporaire)],
+    );
+    if (rows.length === 0) return reply.code(404).send({ erreur: 'Compte introuvable.' });
+    await revoquerSessionsDuCompte(id);
+    await auditer(s.userId, 'mot_de_passe_reinitialise', rows[0].email);
+    // Le mot de passe temporaire n'est renvoyé qu'une seule fois, dans cette réponse.
+    return { ok: true, motDePasseTemporaire: temporaire };
+  });
+
+  app.get('/api/journal', async (req, reply) => {
+    if (!exiger(req, reply, 'administrateur')) return;
+    const { rows } = await db().query(
+      `SELECT j.id, j.action, j.cible, j.created_at, u.nom AS auteur
+         FROM audit_logs j
+         LEFT JOIN users u ON u.id = j.user_id
+        ORDER BY j.created_at DESC
+        LIMIT 100`);
+    return rows;
+  });
+}

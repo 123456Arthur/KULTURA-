@@ -465,3 +465,30 @@ button svg, .bouton svg { width: 17px; height: 17px; }
 .expert-entete .chip { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.4); }
 .expert-entete .chip.actif { background: #fff; color: var(--texte); }
 .carte, .stat { border-radius: 16px; }
+
+/* Comptes, sécurité et changement de mot de passe */
+.sous-titre-carte { margin: 0 0 12px; color: var(--discret); font-size: 0.92rem; line-height: 1.5; }
+.sous-titre-carte strong { color: var(--texte); }
+.regles { margin: 0; padding-left: 18px; color: var(--discret); font-size: 0.88rem; display: grid; gap: 4px; }
+.case { display: flex; align-items: center; gap: 8px; color: var(--texte-2); font-size: 0.88rem; font-weight: 600; }
+.case input { width: auto; margin: 0; }
+.menu-nom { font-size: 0.85rem; color: var(--discret); white-space: nowrap; }
+.menu-bas { display: flex; align-items: center; gap: 12px; }
+.temporaire-bloc { display: grid; gap: 10px; padding: 16px; margin-bottom: 18px; border-radius: 14px; border: 1px solid var(--bordure); background: var(--surface); }
+.temporaire { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; border: 1.5px dashed var(--bordure-forte); background: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; letter-spacing: 0.04em; word-break: break-all; }
+.badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.comptes-liste { display: grid; margin-top: 18px; }
+.compte-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; align-items: center; padding: 16px 0; border-top: 1px solid var(--bordure); }
+.compte-ligne p { margin: 2px 0 0; }
+.compte-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.compte-actions select { width: auto; }
+.journal { display: grid; }
+.journal-ligne { display: grid; grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--bordure); font-size: 0.9rem; align-items: baseline; }
+@media (max-width: 640px) {
+  .compte-ligne { grid-template-columns: 1fr; }
+  .journal-ligne { grid-template-columns: 1fr; gap: 2px; }
+}
+/* Sur ordinateur, la barre de navigation passe sur plusieurs lignes au lieu de défiler : chaque onglet reste visible. */
+@media (min-width: 900px) {
+  .menu { flex-wrap: wrap; overflow-x: visible; row-gap: 8px; }
+}

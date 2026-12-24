@@ -57,5 +57,11 @@ await client.query(
    ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'administrateur', actif = true`,
   [ADMIN_EMAIL.trim().toLowerCase(), ADMIN_NOM, hash],
 );
+// Les sessions ouvertes avec l'ancien mot de passe sont fermées.
+await client.query(
+  `UPDATE sessions SET revoquee_le = now()
+    WHERE revoquee_le IS NULL AND user_id = (SELECT id FROM users WHERE email = $1)`,
+  [ADMIN_EMAIL.trim().toLowerCase()],
+);
 await client.end();
 console.log(`Administrateur prêt : ${ADMIN_EMAIL}`);

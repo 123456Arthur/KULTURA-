@@ -9,7 +9,14 @@ import { db } from '../lib/db';
 import { passeDeCollecte } from '../worker/passe';
 import { rattraperTout } from '../worker/index';
 import { verifierJetonGitHub } from '../lib/passe-auth';
-import { aLeRole, creerSession, lireSession, verifierMotDePasse, type Role, type Session } from './auth';
+import {
+  aLeRole, blocageConnexion, creerSession, effacerEchecsConnexion, enregistrerEchecConnexion, hachageFactice,
+  nettoyerSessions, revoquerSession, SEUIL_ADRESSE_IP, SEUIL_COMPTE, verifierMotDePasse, type Role, type SessionCourante,
+} from './auth';
+import { enregistrerProtection, NOM_COOKIE_SESSION, poserCookieSession, retirerCookieSession } from './protection';
+import { enregistrerComptes } from './comptes';
+import { auditer } from '../lib/audit';
+import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
 import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
@@ -24,37 +31,24 @@ import {
   type SauvegardeDonnees,
 } from '../lib/sauvegarde';
 
-export const app = Fastify({ logger: true });
+// Un seul relais devant l'application (le proxy de Render) : l'adresse qu'il ajoute est la seule retenue comme IP du client.
+export const app = Fastify({ logger: true, trustProxy: (_adresse: string, saut: number) => saut < 1 });
 await app.register(cookie);
+// En-têtes de sécurité, session lue en base, contrôle d'origine et erreurs sans détail : voir protection.ts.
+enregistrerProtection(app);
 
-// Le site et l'API partagent la même origine : aucune ouverture CORS n'est nécessaire.
-const EN_TETES_SECURITE: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Strict-Transport-Security': 'max-age=31536000',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; " +
-    "script-src 'self'; connect-src 'self'; font-src 'self' data:; object-src 'none'; " +
-    "frame-src https://www.facebook.com; " +
-    "base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-};
-
-app.addHook('onRequest', async (_req, reply) => {
-  for (const [nom, valeur] of Object.entries(EN_TETES_SECURITE)) reply.header(nom, valeur);
-  reply.header('Cache-Control', 'no-store');
-});
-
-function sessionDe(req: any): Session | null {
-  return lireSession(req.cookies?.session);
-}
-
-/** Vérifie le rôle minimum ; renvoie la session ou une réponse 401/403. */
-function exiger(req: any, reply: any, minimum: Role): Session | null {
-  const s = sessionDe(req);
+/**
+ * Vérifie la session (lue en base par enregistrerProtection), le changement de mot de passe obligatoire
+ * et le rôle minimum. Renvoie la session, ou une réponse 401/403.
+ */
+function exiger(req: any, reply: any, minimum: Role): SessionCourante | null {
+  const s: SessionCourante | null = req.session ?? null;
   if (!s) {
     reply.code(401).send({ erreur: 'Non authentifié' });
+    return null;
+  }
+  if (s.doitChangerMotDePasse) {
+    reply.code(403).send({ erreur: 'Changement de mot de passe requis', code: 'CHANGEMENT_REQUIS' });
     return null;
   }
   if (!aLeRole(s, minimum)) {
@@ -75,37 +69,59 @@ const SQL_PAGES_AUTORISEES = `
    WHERE lower(p.code) <> 'btc' AND lower(p.nom) NOT LIKE 'btc%'
    ORDER BY p.nom`;
 
+/** Connexion. Même réponse pour une adresse inconnue, un mot de passe faux ou un compte désactivé. */
 app.post('/api/auth/login', async (req, reply) => {
-  const { email, motDePasse } = (req.body ?? {}) as { email?: string; motDePasse?: string };
+  const { email, motDePasse } = (req.body ?? {}) as { email?: unknown; motDePasse?: unknown };
   if (typeof email !== 'string' || typeof motDePasse !== 'string' || email.length > 200) {
     return reply.code(400).send({ erreur: 'Données invalides' });
   }
-  const { rows } = await db().query(
-    `SELECT id, password_hash, role, actif FROM users WHERE email = $1`, [email.trim().toLowerCase()]);
-  const u = rows[0];
-  const ok = u && u.actif && (await verifierMotDePasse(motDePasse, u.password_hash));
-  if (!ok) return reply.code(401).send({ erreur: 'Identifiants incorrects' });
+  const adresse = email.trim().toLowerCase();
+  const cleCompte = `courriel:${adresse}`;
+  const cleIp = `ip:${req.ip}`;
+  const minutes = await blocageConnexion([cleCompte, cleIp]);
+  if (minutes !== null) {
+    return reply.code(429).send({ erreur: `Trop de tentatives. Réessaie dans ${minutes} minute(s).` });
+  }
 
+  const { rows } = await db().query(
+    `SELECT id, password_hash, role, actif, nom, doit_changer_mot_de_passe FROM users WHERE email = $1`,
+    [adresse],
+  );
+  const u = rows[0];
+  // Mot de passe trop long : refusé sans calcul coûteux. Adresse inconnue : même calcul que pour une adresse connue.
+  const motOk = motDePasse.length <= LONGUEUR_MAX_MOT_DE_PASSE
+    && (await verifierMotDePasse(motDePasse, u ? u.password_hash : await hachageFactice()));
+  if (!u || !u.actif || !motOk) {
+    await enregistrerEchecConnexion([
+      { cle: cleCompte, seuil: SEUIL_COMPTE },
+      { cle: cleIp, seuil: SEUIL_ADRESSE_IP },
+    ]);
+    await auditer(u?.id ?? null, 'connexion_echec', adresse);
+    return reply.code(401).send({ erreur: 'Identifiants incorrects' });
+  }
+
+  await effacerEchecsConnexion(cleCompte);
   await db().query(`UPDATE users SET last_login_at = now() WHERE id = $1`, [u.id]);
-  await db().query(`INSERT INTO audit_logs (user_id, action) VALUES ($1, 'connexion')`, [u.id]);
-  reply.setCookie('session', creerSession(u.id, u.role), {
-    httpOnly: true, secure: true, sameSite: 'strict', path: '/',
-    maxAge: Number(process.env.SESSION_HEURES ?? 12) * 3600,
-  });
-  return { role: u.role };
+  await auditer(u.id, 'connexion', null);
+  await nettoyerSessions();
+  poserCookieSession(reply, await creerSession(u.id));
+  return { role: u.role, nom: u.nom, email: adresse, doitChangerMotDePasse: u.doit_changer_mot_de_passe };
 });
 
-app.post('/api/auth/logout', async (_req, reply) => {
-  reply.clearCookie('session', { path: '/' });
+app.post('/api/auth/logout', async (req, reply) => {
+  await revoquerSession(req.cookies?.[NOM_COOKIE_SESSION]);
+  if (req.session) await auditer(req.session.userId, 'deconnexion', null);
+  retirerCookieSession(reply);
   return { ok: true };
 });
 
 app.get('/api/sante', async () => ({ ok: true }));
 
+/** Profil de la personne connectée. Accessible même quand le changement de mot de passe est obligatoire. */
 app.get('/api/me', async (req, reply) => {
-  const s = exiger(req, reply, 'lecteur');
-  if (!s) return;
-  return { role: s.role };
+  const s = req.session;
+  if (!s) return reply.code(401).send({ erreur: 'Non authentifié' });
+  return { role: s.role, nom: s.nom, email: s.email, doitChangerMotDePasse: s.doitChangerMotDePasse };
 });
 
 app.get('/api/pages', async (req, reply) => {
@@ -185,9 +201,14 @@ app.get('/api/medias/posts/:id', async (req, reply) => {
 /** Tableau de bord global : totaux et comparaisons sur 7 pages. Valeurs absentes = null. */
 app.get('/api/dashboard/global', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
-  const { from, to } = (req.query ?? {}) as { from?: string; to?: string };
-  const debut = from ? new Date(from) : new Date(Date.now() - 30 * 86400_000);
-  const fin = to ? new Date(to) : new Date();
+  const { from, to } = (req.query ?? {}) as { from?: unknown; to?: unknown };
+  const debutSaisi = lireDateSaisie(from);
+  const finSaisie = lireDateSaisie(to);
+  if (debutSaisi === 'invalide' || finSaisie === 'invalide') {
+    return reply.code(400).send({ erreur: 'Date invalide (format AAAA-MM-JJ).' });
+  }
+  const debut = debutSaisi ?? new Date(Date.now() - 30 * 86400_000);
+  const fin = finSaisie ?? new Date();
 
   const { rows } = await db().query(
     `SELECT pg.code, pg.nom, pg.followers_cibles,
@@ -282,7 +303,12 @@ app.get('/api/pages/:code/dashboard', async (req, reply) => {
 /** Publications d'une semaine ou d'un mois, avec filtres. */
 app.get('/api/posts', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
-  const q = (req.query ?? {}) as { page?: string; from?: string; to?: string; format?: string; tri?: string };
+  const q = (req.query ?? {}) as { page?: string; from?: unknown; to?: unknown; format?: string; tri?: string };
+  const debut = lireDateSaisie(q.from);
+  const fin = lireDateSaisie(q.to);
+  if (debut === 'invalide' || fin === 'invalide') {
+    return reply.code(400).send({ erreur: 'Date invalide (format AAAA-MM-JJ).' });
+  }
   const tris: Record<string, string> = {
     date: 'p.published_at DESC',
     engagement: 'm.engagement_rate DESC NULLS LAST',
@@ -305,7 +331,7 @@ app.get('/api/posts', async (req, reply) => {
         AND ($4::text IS NULL OR p.format = $4)
       ORDER BY ${ordre}
       LIMIT 2000`,
-    [q.page ?? null, q.from ?? null, q.to ?? null, q.format ?? null],
+    [q.page ?? null, debut ? debut.toISOString() : null, fin ? fin.toISOString() : null, q.format ?? null],
   );
   return rows;
 });
@@ -364,10 +390,12 @@ app.patch('/api/alerts/:id', async (req, reply) => {
   const s = exiger(req, reply, 'editeur');
   if (!s) return;
   const { id } = req.params as { id: string };
+  const numero = Number(id);
+  if (!Number.isInteger(numero) || numero < 1) return reply.code(400).send({ erreur: 'Identifiant invalide' });
   const { statut } = (req.body ?? {}) as { statut?: string };
   if (!['vue', 'resolue'].includes(String(statut))) return reply.code(400).send({ erreur: 'Statut invalide' });
   await db().query(`UPDATE alerts SET statut = $2, resolved_at = CASE WHEN $2 = 'resolue' THEN now() END WHERE id = $1`,
-    [Number(id), statut]);
+    [numero, statut]);
   await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'alerte_mise_a_jour', $2)`,
     [s.userId, id]);
   return { ok: true };
@@ -391,6 +419,9 @@ app.post('/api/ideas', async (req, reply) => {
   const b = (req.body ?? {}) as Record<string, unknown>;
   if (typeof b.titre !== 'string' || b.titre.trim().length < 2 || b.titre.length > 200) {
     return reply.code(400).send({ erreur: 'Titre invalide' });
+  }
+  if (typeof b.description === 'string' && b.description.length > 5000) {
+    return reply.code(400).send({ erreur: 'Description trop longue (5 000 caractères maximum).' });
   }
   const statut = typeof b.statut === 'string' && STATUTS_IDEE.includes(b.statut) ? b.statut : 'idee';
   const { rows } = await db().query(
@@ -529,6 +560,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 });
 
 enregistrerExpert(app, exiger);
+enregistrerComptes(app, exiger);
 
 // Le site React (web/dist) est servi par la même application.
 const DOSSIER_SITE = fileURLToPath(new URL('../../web/dist/', import.meta.url));

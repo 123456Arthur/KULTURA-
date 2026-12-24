@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
-import { api } from './api';
+import { api, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
 import Global from './pages/Global';
 import PagesListe from './pages/PagesListe';
@@ -15,10 +15,12 @@ import Reglages from './pages/Reglages';
 import Coach from './pages/Coach';
 import Agents from './pages/Agents';
 import Studio from './pages/Studio';
+import { EcranChangementMotDePasse } from './pages/MonCompte';
 
-function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void }) {
+function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDeconnecte: () => void }) {
   const { pathname } = useLocation();
   const [nbAlertes, setNbAlertes] = useState(0);
+  const role = session.role;
 
   useEffect(() => {
     api<unknown[]>('/alerts').then((a) => setNbAlertes(a.length)).catch(() => setNbAlertes(0));
@@ -57,6 +59,7 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
           </NavLink>
         ))}
         <div className="menu-bas">
+          <span className="menu-nom">{session.nom}</span>
           <button type="button" className="lien" onClick={deconnecter}>
             <LogOut /><span>Déconnexion</span>
           </button>
@@ -75,7 +78,7 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
           <Route path="/idees" element={<Idees role={role} />} />
           <Route path="/concurrents" element={<Concurrents />} />
           <Route path="/alertes" element={<Alertes role={role} />} />
-          <Route path="/reglages" element={<Reglages role={role} />} />
+          <Route path="/reglages" element={<Reglages role={role} moi={session} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -84,15 +87,36 @@ function Coque({ role, onDeconnecte }: { role: string; onDeconnecte: () => void 
 }
 
 export default function App() {
-  const [role, setRole] = useState<string | null | undefined>(undefined);
+  // undefined : vérification en cours · null : déconnecté · profil : connecté.
+  const [session, setSession] = useState<SessionUtilisateur | null | undefined>(undefined);
 
   useEffect(() => {
-    api<{ role: string }>('/me').then((r) => setRole(r.role)).catch(() => setRole(null));
+    let actif = true;
+    const verifier = () => {
+      api<SessionUtilisateur>('/me')
+        .then((s) => { if (actif) setSession(s); })
+        .catch(() => { if (actif) setSession(null); });
+    };
+    verifier();
+    window.addEventListener(EVENEMENT_SESSION, verifier);
+    return () => {
+      actif = false;
+      window.removeEventListener(EVENEMENT_SESSION, verifier);
+    };
   }, []);
 
-  if (role === undefined) {
+  if (session === undefined) {
     return <div className="chargement-plein"><div className="squelette" style={{ width: 180, minHeight: 12 }} /></div>;
   }
-  if (role === null) return <Login onConnecte={setRole} />;
-  return <Coque role={role} onDeconnecte={() => setRole(null)} />;
+  if (session === null) return <Login onConnecte={setSession} />;
+  if (session.doitChangerMotDePasse) {
+    return (
+      <EcranChangementMotDePasse
+        nom={session.nom}
+        onChange={() => setSession({ ...session, doitChangerMotDePasse: false })}
+        onDeconnecte={() => setSession(null)}
+      />
+    );
+  }
+  return <Coque session={session} onDeconnecte={() => setSession(null)} />;
 }

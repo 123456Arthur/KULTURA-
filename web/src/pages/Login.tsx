@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { api, type SessionUtilisateur } from '../api';
 
-export default function Login({ onConnecte }: { onConnecte: (role: string) => void }) {
+export default function Login({ onConnecte }: { onConnecte: (session: SessionUtilisateur) => void }) {
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
   const [erreur, setErreur] = useState<string | null>(null);
@@ -12,11 +12,11 @@ export default function Login({ onConnecte }: { onConnecte: (role: string) => vo
     setEnCours(true);
     setErreur(null);
     try {
-      const r = await api<{ role: string }>('/auth/login', {
+      const session = await api<SessionUtilisateur>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, motDePasse }),
       });
-      onConnecte(r.role);
+      onConnecte(session);
     } catch (err) {
       setErreur((err as Error).message);
     } finally {

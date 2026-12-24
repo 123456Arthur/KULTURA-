@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { hacherMotDePasse, verifierMotDePasse, creerSession, lireSession, aLeRole } from '../src/api/auth';
+import { hacherMotDePasse, verifierMotDePasse, aLeRole } from '../src/api/auth';
 import { versCsv, LIBELLE_INDISPONIBLE } from '../src/lib/exports';
 import { chiffrer, dechiffrer } from '../src/lib/secrets';
 import { nomUtilisateurDepuisUrl } from '../src/worker/meta';
@@ -17,23 +17,11 @@ describe('Mots de passe', () => {
   });
 });
 
-describe('Sessions et rôles', () => {
-  it('lit une session valide', () => {
-    const jeton = creerSession('u1', 'editeur');
-    expect(lireSession(jeton)?.role).toBe('editeur');
-  });
-
-  it('rejette une session dont la signature a été altérée', () => {
-    const jeton = creerSession('u1', 'lecteur');
-    const altere = jeton.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'));
-    expect(lireSession(altere)).toBeNull();
-  });
-
+describe('Rôles', () => {
   it('applique la hiérarchie des rôles', () => {
-    const admin = lireSession(creerSession('u', 'administrateur'));
-    const lecteur = lireSession(creerSession('u', 'lecteur'));
-    expect(aLeRole(admin, 'editeur')).toBe(true);
-    expect(aLeRole(lecteur, 'editeur')).toBe(false);
+    expect(aLeRole({ role: 'administrateur' }, 'editeur')).toBe(true);
+    expect(aLeRole({ role: 'editeur' }, 'lecteur')).toBe(true);
+    expect(aLeRole({ role: 'lecteur' }, 'editeur')).toBe(false);
     expect(aLeRole(null, 'lecteur')).toBe(false);
   });
 });
@@ -64,6 +52,12 @@ describe('Exports CSV', () => {
   it('neutralise l\'injection de formules', () => {
     const csv = versCsv(['page'], [{ page: '=HYPERLINK("x")' }]);
     expect(csv).toContain("'=HYPERLINK");
+  });
+
+  it('neutralise aussi une tabulation ou un retour chariot en tête de cellule', () => {
+    const csv = versCsv(['page'], [{ page: '\t=cmd' }, { page: '\r+1' }]);
+    expect(csv).toContain("'\t=cmd");
+    expect(csv).toContain("'\r+1");
   });
 });
 

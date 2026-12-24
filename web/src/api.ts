@@ -3,6 +3,20 @@ export const TZ = 'Indian/Antananarivo';
 export const INDISPONIBLE = 'Donnée indisponible';
 export const A_COMPLETER = 'À compléter';
 
+/** Profil de la personne connectée, tel que renvoyé par /api/me et /api/auth/login. */
+export type SessionUtilisateur = {
+  role: 'administrateur' | 'editeur' | 'lecteur';
+  nom: string;
+  email: string;
+  doitChangerMotDePasse: boolean;
+};
+
+/** Événement émis quand la session doit être vérifiée de nouveau : expirée, révoquée ou changement requis. */
+export const EVENEMENT_SESSION = 'session-a-verifier';
+
+/** Réponses qui ne relancent pas la vérification de session (évite les boucles). */
+const CHEMINS_SANS_VERIFICATION = ['/auth/login', '/me'];
+
 export async function api<T>(chemin: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${chemin}`, {
     credentials: 'include',
@@ -10,7 +24,11 @@ export async function api<T>(chemin: string, options: RequestInit = {}): Promise
     ...options,
   });
   if (!res.ok) {
-    const corps = await res.json().catch(() => ({}));
+    const corps = (await res.json().catch(() => ({}))) as { erreur?: string; code?: string };
+    const sessionAVerifier = res.status === 401 || corps.code === 'CHANGEMENT_REQUIS';
+    if (sessionAVerifier && !CHEMINS_SANS_VERIFICATION.includes(chemin)) {
+      window.dispatchEvent(new Event(EVENEMENT_SESSION));
+    }
     throw new Error(corps.erreur ?? `Erreur ${res.status}`);
   }
   return res.json() as Promise<T>;
