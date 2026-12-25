@@ -1,4 +1,6 @@
 // Export CSV. Les valeurs nulles deviennent « Donnée indisponible », jamais 0.
+import { pagesAutorisees } from '../config/pages';
+
 export const LIBELLE_INDISPONIBLE = 'Donnée indisponible';
 
 function cellule(valeur: unknown): string {
@@ -22,7 +24,6 @@ export const COLONNES_PUBLICATIONS = [
 ];
 
 const FORMAT_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const CODE_PAGE = /^[a-z0-9-]{1,64}$/;
 
 function dateValide(texte: string): boolean {
   if (!FORMAT_DATE.test(texte)) return false;
@@ -46,7 +47,7 @@ export function validerPeriodeExport(entree: { from?: unknown; to?: unknown; pag
     const jours = (Date.parse(`${au}T00:00:00Z`) - Date.parse(`${du}T00:00:00Z`)) / 86_400_000;
     if (jours > PERIODE_MAX_JOURS) return { ok: false, erreur: `Période trop longue : ${PERIODE_MAX_JOURS} jours maximum` };
   }
-  if (page && !CODE_PAGE.test(page)) return { ok: false, erreur: 'Page inconnue' };
+  if (page && !pagesAutorisees().some((p) => p.code === page)) return { ok: false, erreur: 'Page inconnue' };
   return { ok: true, valeur: { du, au, page } };
 }
 

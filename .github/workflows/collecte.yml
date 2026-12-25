@@ -51,12 +51,20 @@ jobs:
         env:
           JETON: ${{ steps.oidc.outputs.jeton }}
         run: |
-          # Le service gratuit peut être en veille : les nouvelles tentatives couvrent le réveil.
-          curl --fail --silent --show-error --max-time 240 \
+          # L'application répond tout de suite : la passe tourne ensuite en arrière-plan.
+          # 200 ou 202 = passe lancée ; 409 = une passe tourne déjà (rien à faire). Le service gratuit peut être en veille :
+          # les nouvelles tentatives couvrent le réveil.
+          CODE=$(curl --silent --show-error --max-time 120 \
             --retry 3 --retry-delay 20 --retry-all-errors \
+            -o /dev/null -w '%{http_code}' \
             -X POST -H "Authorization: Bearer $JETON" \
-            "$APP_URL/api/internal/passe"
-          echo
+            "$APP_URL/api/internal/passe")
+          echo "Réponse de l'application : HTTP $CODE"
+          case "$CODE" in
+            200|202) echo "Passe lancée." ;;
+            409) echo "Une passe est déjà en cours : rien à faire." ;;
+            *) echo "::error::Passe refusée (HTTP $CODE)."; exit 1 ;;
+          esac
 
       - name: Rattrapage de l'historique
         if: ${{ env.MODE == 'rattrapage' }}

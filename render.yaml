@@ -1,7 +1,8 @@
 # Blueprint Render : une base PostgreSQL et une seule application web (site + API, même adresse).
 # Une seule adresse suffit : le cookie de session ne peut pas traverser deux domaines.
-# À chaque déploiement : construction du site, migrations (idempotentes), création de l'administrateur
-# s'il n'existe pas encore, puis démarrage de l'API.
+# À chaque déploiement : construction du site, préparation de la base (migrations idempotentes ; copie
+# unique vers la nouvelle base si NOUVELLE_BASE_URL est renseignée), création de l'administrateur
+# s'il n'existe pas encore, puis démarrage de l'API. Un échec arrête le déploiement : l'ancienne version reste en ligne.
 databases:
   - name: pilotage-db
     plan: free
@@ -16,7 +17,7 @@ services:
     plan: free
     region: frankfurt
     buildCommand: npm ci --include=dev && npm --prefix web ci --include=dev && npm --prefix web run build
-    startCommand: node scripts/migrate.mjs && node scripts/creer-admin.mjs --si-absent && npx tsx src/api/demarrer.ts
+    startCommand: npx tsx scripts/preparer-base.ts && npx tsx scripts/creer-admin.ts --si-absent && npx tsx src/api/demarrer.ts
     healthCheckPath: /api/sante
     envVars:
       - key: NODE_VERSION

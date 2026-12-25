@@ -134,12 +134,14 @@ export async function synchroniserAlertesSante(
       : 'Aucune collecte réussie n’est encore enregistrée. Vérifiez le planificateur de collecte et le jeton Meta.',
   });
 
-  const jours = expirationBase ? joursAvantExpiration(expirationBase, maintenant) : null;
+  // Une fois la nouvelle base active (NOUVELLE_BASE_URL), l'expiration de l'ancienne ne concerne plus l'application.
+  const expiration = process.env.NOUVELLE_BASE_URL?.trim() ? undefined : expirationBase;
+  const jours = expiration ? joursAvantExpiration(expiration, maintenant) : null;
   await mettreAJourAlerte(q, {
     type: 'base_expiration',
     pageId: null,
     active: jours !== null && jours <= JOURS_AVANT_ALERTE_BASE,
-    message: messageBase(jours, expirationBase),
+    message: messageBase(jours, expiration),
   });
 }
 

@@ -9,6 +9,8 @@ export type SessionUtilisateur = {
   nom: string;
   email: string;
   doitChangerMotDePasse: boolean;
+  /** Le propriétaire du site est le seul à ajouter, modifier ou réinitialiser des comptes. */
+  proprietaire: boolean;
 };
 
 /** Événement émis quand la session doit être vérifiée de nouveau : expirée, révoquée ou changement requis. */

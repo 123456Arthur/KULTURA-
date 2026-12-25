@@ -61,6 +61,8 @@ export interface SessionCourante {
   nom: string;
   email: string;
   doitChangerMotDePasse: boolean;
+  /** Le propriétaire du site est le seul à gérer les comptes. */
+  proprietaire: boolean;
 }
 
 /** Crée une session pour le compte ; renvoie le jeton à placer dans le cookie. */
@@ -79,7 +81,7 @@ export async function lireSession(jeton: string | undefined): Promise<SessionCou
   if (!jeton || jeton.length > 200) return null;
   const id = empreinte(jeton);
   const { rows } = await db().query(
-    `SELECT u.id, u.role, u.nom, u.email, u.doit_changer_mot_de_passe,
+    `SELECT u.id, u.role, u.nom, u.email, u.doit_changer_mot_de_passe, u.proprietaire,
             s.derniere_activite < now() - interval '1 minute' AS a_rafraichir
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -101,6 +103,7 @@ export async function lireSession(jeton: string | undefined): Promise<SessionCou
     nom: r.nom,
     email: r.email,
     doitChangerMotDePasse: r.doit_changer_mot_de_passe,
+    proprietaire: r.proprietaire,
   };
 }
 

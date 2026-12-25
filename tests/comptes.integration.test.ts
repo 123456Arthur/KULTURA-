@@ -1,5 +1,6 @@
 // Tests de bout en bout : connexion, sessions, changement de mot de passe, comptes et protections.
-// Ils tournent contre la base définie par DATABASE_URL et sont ignorés sinon.
+// Ils tournent uniquement contre une base locale (DATABASE_URL vers 127.0.0.1 ou localhost) et sont ignorés sinon :
+// jamais contre la production.
 // Les comptes de test (identifiés par un suffixe aléatoire) sont supprimés à la fin.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomBytes } from 'node:crypto';
@@ -8,6 +9,9 @@ import { hacherMotDePasse } from '../src/api/auth';
 import { db, fermer } from '../src/lib/db';
 
 const AVEC_BASE = Boolean(process.env.DATABASE_URL);
+// Ces tests donnent temporairement le rôle de propriétaire à un compte de test : ils ne tournent donc
+// que sur une base locale, jamais sur la base de production.
+const BASE_LOCALE = AVEC_BASE && ['127.0.0.1', 'localhost'].includes(new URL(process.env.DATABASE_URL as string).hostname);
 const SEL = randomBytes(4).toString('hex');
 const HOTE = 'pilotage.test';
 const ORIGINE = `https://${HOTE}`;
@@ -15,6 +19,9 @@ const MDP_INITIAL = 'Initial-solide-2026';
 const MDP_NOUVEAU = 'Nouveau-solide-2027';
 const ADMIN = `test-admin-${SEL}@exemple.test`;
 const LECTEUR = `test-lecteur-${SEL}@exemple.test`;
+const ADMIN_SECOND = `test-admin2-${SEL}@exemple.test`;
+/** Propriétaire d'origine de la base locale, rendu à la fin des tests. */
+let proprietaireAvant: string | null = null;
 
 function cookieDe(reponse: { headers: unknown }): string | null {
   const brut = String((reponse.headers as Record<string, unknown>)['set-cookie'] ?? '');
@@ -55,13 +62,18 @@ async function idDe(email: string): Promise<string> {
   return rows[0].id as string;
 }
 
-describe.skipIf(!AVEC_BASE)('Comptes, sessions et protections (base réelle)', () => {
+describe.skipIf(!BASE_LOCALE)('Comptes, sessions et protections (base locale)', () => {
   beforeAll(async () => {
     process.env.SESSION_SECRET = process.env.SESSION_SECRET ?? 'x'.repeat(40);
     process.env.TOKEN_ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY ?? 'a'.repeat(64);
     await db().query(`DELETE FROM tentatives_connexion WHERE cle = 'ip:127.0.0.1'`);
     // Simule un administrateur existant après la migration : il doit changer son mot de passe.
     await creerCompte(ADMIN, 'administrateur', MDP_INITIAL, true);
+    // Le compte de test devient le propriétaire : un seul propriétaire est autorisé par la base.
+    const { rows } = await db().query(`SELECT id FROM users WHERE proprietaire`);
+    proprietaireAvant = (rows[0]?.id as string | undefined) ?? null;
+    await db().query(`UPDATE users SET proprietaire = false WHERE proprietaire`);
+    await db().query(`UPDATE users SET proprietaire = true WHERE email = $1`, [ADMIN]);
   });
 
   afterAll(async () => {
@@ -72,6 +84,9 @@ describe.skipIf(!AVEC_BASE)('Comptes, sessions et protections (base réelle)', (
     );
     await db().query(`DELETE FROM users WHERE email LIKE $1`, [motif]);
     await db().query(`DELETE FROM tentatives_connexion WHERE cle LIKE $1 OR cle = 'ip:127.0.0.1'`, [motif]);
+    if (proprietaireAvant) {
+      await db().query(`UPDATE users SET proprietaire = true WHERE id = $1`, [proprietaireAvant]);
+    }
     await fermer();
   });
 
@@ -211,6 +226,42 @@ describe.skipIf(!AVEC_BASE)('Comptes, sessions et protections (base réelle)', (
     const connexion = await connecter(LECTEUR, reset.json().motDePasseTemporaire as string);
     expect(connexion.statusCode).toBe(200);
     expect(connexion.json().doitChangerMotDePasse).toBe(true);
+  });
+
+  it('seul le propriétaire gère les comptes ; un autre administrateur les consulte seulement', async () => {
+    const proprietaire = await ouvrir(ADMIN, MDP_NOUVEAU);
+    const moi = await app.inject({ method: 'GET', url: '/api/me', headers: entete(proprietaire) });
+    expect(moi.json().proprietaire).toBe(true);
+
+    await creerCompte(ADMIN_SECOND, 'administrateur', MDP_NOUVEAU, false);
+    const autre = await ouvrir(ADMIN_SECOND, MDP_NOUVEAU);
+    expect((await app.inject({ method: 'GET', url: '/api/me', headers: entete(autre) })).json().proprietaire).toBe(false);
+    expect((await app.inject({ method: 'GET', url: '/api/comptes', headers: entete(autre) })).statusCode).toBe(200);
+
+    const cree = await app.inject({
+      method: 'POST', url: '/api/comptes', headers: entete(autre),
+      payload: { email: `intrus-${SEL}@exemple.test`, nom: 'Intrus', role: 'lecteur' },
+    });
+    expect(cree.statusCode).toBe(403);
+    expect(cree.json().erreur).toBe('Réservé au propriétaire du site.');
+    const id = await idDe(LECTEUR);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/comptes/${id}`, headers: entete(autre), payload: { actif: false },
+    })).statusCode).toBe(403);
+    expect((await app.inject({
+      method: 'POST', url: `/api/comptes/${id}/reinitialiser`, headers: entete(autre),
+    })).statusCode).toBe(403);
+  });
+
+  it('le compte propriétaire ne peut être ni désactivé, ni rétrogradé, ni réinitialisé depuis la liste', async () => {
+    const proprietaire = await ouvrir(ADMIN, MDP_NOUVEAU);
+    const id = await idDe(ADMIN);
+    expect((await app.inject({
+      method: 'PATCH', url: `/api/comptes/${id}`, headers: entete(proprietaire), payload: { actif: false },
+    })).statusCode).toBe(400);
+    expect((await app.inject({
+      method: 'POST', url: `/api/comptes/${id}/reinitialiser`, headers: entete(proprietaire),
+    })).statusCode).toBe(400);
   });
 
   it('le journal de sécurité enregistre les échecs de connexion et reste réservé aux administrateurs', async () => {

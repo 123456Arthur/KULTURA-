@@ -7,7 +7,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "migrate": "node scripts/migrate.mjs",
+    "migrate": "tsx scripts/preparer-base.ts",
     "worker": "tsx src/worker/index.ts",
     "api": "tsx src/api/demarrer.ts"
   },
@@ -23,9 +23,15 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^11.0.0",
+    "exceljs": "^4.4.0",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.16"
+  },
+  "overrides": {
+    "unzipper": "^0.12.3",
+    "uuid": "^11.1.0"
   }
 }

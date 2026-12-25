@@ -20,7 +20,10 @@ import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
 import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
-import { progressionAbonnes, statutObjectif, scorePage, scoreRelatif } from '../lib/calculs';
+import { progressionAbonnes, statutObjectif } from '../lib/calculs';
+import { calculerTableauGlobal } from '../lib/tableau-global';
+import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
+import { construireClasseurPilotage } from '../lib/export-classeur';
 import { enregistrerExpert } from './expert';
 import { synchroniserAlertes } from '../lib/alertes';
 import {
@@ -84,7 +87,7 @@ app.post('/api/auth/login', async (req, reply) => {
   }
 
   const { rows } = await db().query(
-    `SELECT id, password_hash, role, actif, nom, doit_changer_mot_de_passe FROM users WHERE email = $1`,
+    `SELECT id, password_hash, role, actif, nom, doit_changer_mot_de_passe, proprietaire FROM users WHERE email = $1`,
     [adresse],
   );
   const u = rows[0];
@@ -105,7 +108,9 @@ app.post('/api/auth/login', async (req, reply) => {
   await auditer(u.id, 'connexion', null);
   await nettoyerSessions();
   poserCookieSession(reply, await creerSession(u.id));
-  return { role: u.role, nom: u.nom, email: adresse, doitChangerMotDePasse: u.doit_changer_mot_de_passe };
+  return {
+    role: u.role, nom: u.nom, email: adresse, doitChangerMotDePasse: u.doit_changer_mot_de_passe, proprietaire: u.proprietaire,
+  };
 });
 
 app.post('/api/auth/logout', async (req, reply) => {
@@ -121,7 +126,9 @@ app.get('/api/sante', async () => ({ ok: true }));
 app.get('/api/me', async (req, reply) => {
   const s = req.session;
   if (!s) return reply.code(401).send({ erreur: 'Non authentifié' });
-  return { role: s.role, nom: s.nom, email: s.email, doitChangerMotDePasse: s.doitChangerMotDePasse };
+  return {
+    role: s.role, nom: s.nom, email: s.email, doitChangerMotDePasse: s.doitChangerMotDePasse, proprietaire: s.proprietaire,
+  };
 });
 
 app.get('/api/pages', async (req, reply) => {
@@ -210,61 +217,9 @@ app.get('/api/dashboard/global', async (req, reply) => {
   const debut = debutSaisi ?? new Date(Date.now() - 30 * 86400_000);
   const fin = finSaisie ?? new Date();
 
-  const { rows } = await db().query(
-    `SELECT pg.code, pg.nom, pg.followers_cibles,
-            (SELECT followers FROM page_follower_snapshots s WHERE s.page_id = pg.id ORDER BY captured_at DESC LIMIT 1) AS followers_actuels,
-            COUNT(p.id) AS publications,
-            COUNT(m.id) AS captures,
-            SUM(m.likes) AS likes, SUM(m.comments) AS comments, SUM(m.shares) AS shares,
-            SUM(m.reach) AS reach, AVG(m.engagement_rate) AS engagement_moyen
-       FROM pages pg
-       LEFT JOIN posts p ON p.page_id = pg.id AND p.published_at BETWEEN $1 AND $2
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
-      WHERE lower(pg.code) <> 'btc'
-      GROUP BY pg.id, pg.code, pg.nom, pg.followers_cibles
-      ORDER BY pg.nom`,
-    [debut, fin],
-  );
-
-  const comparaisons = rows.map((r) => {
-    const progression = progressionAbonnes(r.followers_actuels, r.followers_cibles);
-    const engagement = r.engagement_moyen === null ? null : Number(r.engagement_moyen);
-    return { ...r, progression, engagement };
-  });
-
-  const meilleurEng = Math.max(0, ...comparaisons.map((c) => c.engagement ?? 0)) || null;
-  const reachMoyenDe = (c: any) => (c.reach !== null && Number(c.captures) > 0 ? Number(c.reach) / Number(c.captures) : null);
-  const meilleurReach = Math.max(0, ...comparaisons.map((c) => reachMoyenDe(c) ?? 0)) || null;
-
-  const pages = comparaisons.map((c) => {
-    const reachMoyen = reachMoyenDe(c);
-    const score = scorePage([
-      { nom: 'Progression abonnés', max: 30, valeur: c.progression === null ? null : Math.min(c.progression, 100) / 100 * 30 },
-      { nom: 'Engagement moyen', max: 25, valeur: scoreRelatif(c.engagement, meilleurEng, 25) },
-      { nom: 'Portée moyenne', max: 20, valeur: scoreRelatif(reachMoyen, meilleurReach, 20) },
-    ]);
-    return { ...c, reach_moyen: reachMoyen, score: score.score, score_partiel: score.partiel };
-  });
-
-  const somme = (cle: 'likes' | 'comments' | 'shares' | 'reach') => {
-    const valeurs = rows.map((r) => r[cle]).filter((v) => v !== null);
-    return valeurs.length === 0 ? null : valeurs.reduce((s, v) => s + Number(v), 0);
-  };
-
-  return {
-    periode: { debut, fin },
-    totaux: {
-      pages: rows.length,
-      abonnes: rows.some((r) => r.followers_actuels !== null)
-        ? rows.reduce((s, r) => s + Number(r.followers_actuels ?? 0), 0) : null,
-      publications: rows.reduce((s, r) => s + Number(r.publications), 0),
-      likes: somme('likes'),
-      comments: somme('comments'),
-      shares: somme('shares'),
-      reach: somme('reach'),
-    },
-    pages,
-  };
+  // Calcul partagé avec l'export Excel (tableau-global.ts) : mêmes chiffres à l'écran et dans le fichier.
+  const tableau = await calculerTableauGlobal(debut, fin);
+  return { periode: { debut, fin }, ...tableau };
 });
 
 app.get('/api/pages/:code/dashboard', async (req, reply) => {
@@ -506,6 +461,29 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
 });
 
 /**
+ * Classeur Excel complet : tableau de bord, publications, classement, semaines, mois, jours et heures,
+ * abonnés, alertes et notes. Mêmes chiffres que l'écran : tout vient de export-donnees.ts.
+ * Par défaut : du 1er novembre 2026 à aujourd'hui (heure de Madagascar).
+ */
+app.get('/api/exports/pilotage.xlsx', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const demande = validerPeriodeExport(req.query as Record<string, unknown>);
+  if (!demande.ok) return reply.code(400).send({ erreur: demande.erreur });
+  const periode = {
+    du: demande.valeur.du ?? DATE_DEBUT_EXPORT,
+    au: demande.valeur.au ?? aujourdhuiMadagascar(),
+    page: demande.valeur.page,
+  };
+  const donnees = await chargerDonneesExport(periode);
+  const classeur = await construireClasseurPilotage(donnees);
+  const nomFichier = `pilotage-reseaux_${periode.page ?? 'toutes-les-pages'}_${periode.du}_au_${periode.au}.xlsx`;
+  reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);
+  reply.header('Cache-Control', 'private, no-store');
+  return reply.send(classeur);
+});
+
+/**
  * Passe de collecte, déclenchée par le planificateur (GitHub Actions) avec CRON_SECRET.
  * Jamais accessible par une session utilisateur.
  */
@@ -534,15 +512,23 @@ async function autoriserAppelPlanifie(req: any): Promise<boolean> {
 
 let rattrapageEnCours = false;
 
+/**
+ * La passe tourne en arrière-plan : le planificateur reçoit 202 tout de suite, sans attendre la fin
+ * (une passe peut durer plusieurs minutes, et les planificateurs coupent les appels trop longs).
+ * Une seule passe à la fois : 409 si une passe est déjà en cours.
+ */
 app.post('/api/internal/passe', async (req, reply) => {
   if (!(await autoriserAppelPlanifie(req))) return reply.code(401).send({ erreur: 'Non autorisé' });
   if (passeEnCours) return reply.code(409).send({ erreur: 'Une passe est déjà en cours' });
   passeEnCours = true;
-  try {
-    return await passeDeCollecte();
-  } finally {
-    passeEnCours = false;
-  }
+  const debut = new Date();
+  void passeDeCollecte()
+    .catch((err: unknown) => app.log.error({ err }, 'Passe de collecte interrompue'))
+    .finally(() => {
+      passeEnCours = false;
+      app.log.info({ duree_s: Math.round((Date.now() - debut.getTime()) / 1000) }, 'Passe de collecte terminée');
+    });
+  return reply.code(202).send({ accepte: true, debut: debut.toISOString() });
 });
 
 /** Rattrapage de l'historique : publications depuis une date, sans doublon. Lancé depuis GitHub Actions (mode rattrapage). */

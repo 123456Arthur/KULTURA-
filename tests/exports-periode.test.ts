@@ -30,9 +30,12 @@ describe('Période d’export des publications', () => {
     expect(validerPeriodeExport({ from: '2025-01-01', to: '2026-12-31' }).ok).toBe(false);
   });
 
-  it('refuse un code de page inconnu ou dangereux', () => {
+  it('n’accepte que les pages suivies : ni code inconnu, ni BTC, ni chemin', () => {
     expect(validerPeriodeExport({ page: '../secret' }).ok).toBe(false);
+    expect(validerPeriodeExport({ page: 'xyz' }).ok).toBe(false);
+    expect(validerPeriodeExport({ page: 'btc' }).ok).toBe(false);
     expect(validerPeriodeExport({ page: 'tetik-asako' }).ok).toBe(true);
+    expect(validerPeriodeExport({ page: 'natiora-kely' }).ok).toBe(true);
   });
 
   it('ne contient ni responsable ni token', () => {

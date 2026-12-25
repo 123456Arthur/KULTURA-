@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Save } from 'lucide-react';
+import { Download, FileSpreadsheet, Save } from 'lucide-react';
 import { A_COMPLETER, api, nombre, type SessionUtilisateur } from '../api';
 import { Avatar, Erreur, Statut, useDonnees } from '../ui';
 import { MonCompte } from './MonCompte';
@@ -194,7 +194,8 @@ export default function Reglages({ role, moi }: { role: string; moi: SessionUtil
       <section className="section">
         <div className="section-entete"><h2>Exports</h2></div>
         <div className="carte" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-          <a className="bouton" href="/api/exports/publications.csv"><Download /> Télécharger les publications (CSV)</a>
+          <a className="bouton" href="/api/exports/pilotage.xlsx"><FileSpreadsheet /> Télécharger le tableau Excel complet</a>
+          <a className="bouton secondaire" href="/api/exports/publications.csv"><Download /> Publications (CSV)</a>
           <span className="discret">Les valeurs non collectées sont écrites « Donnée indisponible », jamais 0.</span>
         </div>
       </section>

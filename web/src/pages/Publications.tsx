@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, FileSpreadsheet } from 'lucide-react';
 import { depuisJours } from '../ui';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
 import { CartePhoto, FenetrePublication, type Publication } from '../Galerie';
@@ -31,12 +31,16 @@ export default function Publications() {
   const periodeValide = !du || !au || du <= au;
 
   // Lien d'export : suit la période et la page choisies (le fichier porte les données, sans responsable ni token).
-  const lienExport = useMemo(() => {
+  const { lienExport, lienExcel } = useMemo(() => {
     const params = new URLSearchParams();
     if (du) params.set('from', du);
     if (au) params.set('to', au);
     if (page) params.set('page', page);
-    return `/api/exports/publications.csv?${params.toString()}`;
+    const suite = params.toString();
+    return {
+      lienExport: `/api/exports/publications.csv?${suite}`,
+      lienExcel: `/api/exports/pilotage.xlsx?${suite}`,
+    };
   }, [du, au, page]);
 
   // Adresse stable : sans cela, chaque rendu relancerait la requête.
@@ -84,7 +88,7 @@ export default function Publications() {
         <div>
           <h3 style={{ margin: '0 0 4px' }}>Exporter les publications</h3>
           <p className="discret" style={{ margin: 0 }}>
-            Fichier CSV, ouvrable dans Excel : une ligne par publication, avec lien, texte, heure, chiffres et taux d’engagement.
+            Tableau Excel complet : tableau de bord, publications, classement, semaines, mois, jours et heures, abonnés, alertes et notes. Le CSV reste disponible pour un traitement brut, une ligne par publication.
             Page : {page ? (pages.donnees ?? []).find((p) => p.code === page)?.nom ?? page : 'toutes les pages'}.
           </p>
         </div>
@@ -97,7 +101,7 @@ export default function Publications() {
           </label>
         </div>
         {periodeValide ? (
-          <a className="bouton" href={lienExport}><Download /> Télécharger le CSV</a>
+          <div className="ligne-action"><a className="bouton" href={lienExcel}><FileSpreadsheet /> Télécharger le tableau Excel</a><a className="bouton secondaire" href={lienExport}><Download /> CSV</a></div>
         ) : (
           <p className="discret" style={{ margin: 0 }}>La date de fin doit être après la date de début.</p>
         )}

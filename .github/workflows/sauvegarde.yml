@@ -1,0 +1,78 @@
+# Sauvegarde complète de la base (pg_dump), chaque dimanche. Chaque sauvegarde reste 30 jours dans l'onglet Actions.
+# La première semaine de chaque mois, une copie est conservée dans les « releases » du dépôt (sans limite de durée).
+# Prérequis, une seule fois :
+#   1. Le dépôt est PRIVÉ (une sauvegarde contient des données : elle ne doit jamais être publique).
+#   2. Secret du dépôt DATABASE_URL_SAUVEGARDE = URL de la base active (Settings > Secrets and variables > Actions).
+# Restauration : pg_restore --no-owner --no-acl --clean --if-exists -d "<URL de la base>" pilotage-AAAA-MM-JJ.dump
+name: sauvegarde-base
+on:
+  schedule:
+    - cron: '20 2 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sauvegarde-base
+  cancel-in-progress: false
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Refuser un dépôt public
+        run: |
+          PRIVE=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')
+          if [ "$PRIVE" != "true" ]; then
+            echo "::error::Sauvegarde annulée : le dépôt est public. Rends le dépôt privé avant de sauvegarder la base."
+            exit 1
+          fi
+
+      - name: Vérifier le secret
+        env:
+          SOURCE: ${{ secrets.DATABASE_URL_SAUVEGARDE }}
+        run: |
+          if [ -z "$SOURCE" ]; then
+            echo "::error::Secret DATABASE_URL_SAUVEGARDE absent : ajoute l'URL de la base dans les secrets du dépôt."
+            exit 1
+          fi
+
+      - name: Dump complet de la base
+        env:
+          SOURCE: ${{ secrets.DATABASE_URL_SAUVEGARDE }}
+        run: |
+          set -euo pipefail
+          FICHIER="pilotage-$(date -u +%Y-%m-%d).dump"
+          # Le client pg_dump de même version que la base est fourni par l'image officielle, sans l'installer sur le runner.
+          docker run --rm -e SOURCE="$SOURCE" postgres:17-alpine \
+            sh -c 'pg_dump --format=custom --no-owner --no-acl --dbname="$SOURCE"' > "$FICHIER"
+          TAILLE=$(stat -c %s "$FICHIER")
+          if [ "$TAILLE" -lt 100000 ]; then
+            echo "::error::Sauvegarde trop petite ($TAILLE octets) : contrôle la base."
+            exit 1
+          fi
+          echo "Sauvegarde : $FICHIER ($TAILLE octets)"
+          echo "FICHIER=$FICHIER" >> "$GITHUB_ENV"
+
+      - name: Conserver 30 jours
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FICHIER }}
+          path: ${{ env.FICHIER }}
+          retention-days: 30
+
+      - name: Copie mensuelle dans les releases (première semaine du mois)
+        run: |
+          JOUR=$((10#$(date -u +%d)))
+          if [ "$JOUR" -gt 7 ]; then
+            echo "Hors première semaine du mois : pas de copie mensuelle."
+            exit 0
+          fi
+          TAG="sauvegarde-$(date -u +%Y-%m)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "La copie $TAG existe déjà."
+          else
+            gh release create "$TAG" "$FICHIER" --title "Sauvegarde $(date -u +%m/%Y)" \
+              --notes "Dump PostgreSQL de la base de l'application. Restauration : pg_restore --no-owner --no-acl -d \"<URL de la base>\" $FICHIER"
+          fi

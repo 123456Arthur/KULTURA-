@@ -13,6 +13,7 @@ type Compte = {
   nom: string;
   role: Role;
   actif: boolean;
+  proprietaire: boolean;
   doit_changer_mot_de_passe: boolean;
   last_login_at: string | null;
   created_at: string;
@@ -31,7 +32,7 @@ type Temporaire = { titre: string; email: string; motDePasse: string };
 const OPTIONS_ROLE: { valeur: Role; libelle: string }[] = [
   { valeur: 'lecteur', libelle: 'Lecteur : consulte les tableaux de bord et les publications' },
   { valeur: 'editeur', libelle: 'Éditeur : ajoute des idées, traite les alertes et ajoute des photos' },
-  { valeur: 'administrateur', libelle: 'Administrateur : gère les accès Meta, les comptes et les sauvegardes' },
+  { valeur: 'administrateur', libelle: 'Administrateur : gère les accès Meta et les sauvegardes' },
 ];
 
 const LIBELLES_ACTION: Record<string, string> = {
@@ -133,14 +134,18 @@ function NouveauCompte({ onCree }: { onCree: (t: Temporaire) => void }) {
   );
 }
 
-function LigneCompte({ compte, estMoi, onChange, onTemporaire }: {
+function LigneCompte({ compte, estMoi, peutGerer, onChange, onTemporaire }: {
   compte: Compte;
   estMoi: boolean;
+  /** Vrai seulement pour le propriétaire du site. */
+  peutGerer: boolean;
   onChange: () => void;
   onTemporaire: (t: Temporaire) => void;
 }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // Le propriétaire ne se rétrograde pas, ne se désactive pas, et ne se réinitialise pas depuis cette liste.
+  const bloque = estMoi || compte.proprietaire || !peutGerer || enCours;
 
   async function modifier(corps: Record<string, unknown>) {
     setEnCours(true);
@@ -183,54 +188,66 @@ function LigneCompte({ compte, estMoi, onChange, onTemporaire }: {
           Dernière connexion : {compte.last_login_at ? dateLocale(compte.last_login_at) : 'jamais'} · Créé le {dateLocale(compte.created_at)}
         </p>
         <div className="badges">
+          {compte.proprietaire && <span className="badge collecte">Propriétaire du site</span>}
           <span className={`badge ${compte.actif ? 'collecte' : 'attente'}`}>{compte.actif ? 'Actif' : 'Désactivé'}</span>
           {compte.doit_changer_mot_de_passe && <span className="badge a_completer">Mot de passe à remplacer</span>}
         </div>
         {erreur && <p className="erreur">{erreur}</p>}
       </div>
-      <div className="compte-actions">
-        <select
-          aria-label={`Rôle de ${compte.nom}`}
-          value={compte.role}
-          disabled={estMoi || enCours}
-          onChange={(e) => modifier({ role: e.target.value })}
-        >
-          {Object.entries(ROLE_LIBELLE).map(([valeur, libelle]) => <option key={valeur} value={valeur}>{libelle}</option>)}
-        </select>
-        <button
-          type="button"
-          className="secondaire petit"
-          disabled={estMoi || enCours}
-          onClick={() => modifier({ actif: !compte.actif })}
-        >
-          {compte.actif ? <UserX /> : <UserCheck />} {compte.actif ? 'Désactiver' : 'Réactiver'}
-        </button>
-        <button type="button" className="secondaire petit" disabled={estMoi || enCours} onClick={reinitialiser}>
-          <Key /> Réinitialiser le mot de passe
-        </button>
-      </div>
+      {peutGerer && !compte.proprietaire && (
+        <div className="compte-actions">
+          <select
+            aria-label={`Rôle de ${compte.nom}`}
+            value={compte.role}
+            disabled={bloque}
+            onChange={(e) => modifier({ role: e.target.value })}
+          >
+            {Object.entries(ROLE_LIBELLE).map(([valeur, libelle]) => <option key={valeur} value={valeur}>{libelle}</option>)}
+          </select>
+          <button
+            type="button"
+            className="secondaire petit"
+            disabled={bloque}
+            onClick={() => modifier({ actif: !compte.actif })}
+          >
+            {compte.actif ? <UserX /> : <UserCheck />} {compte.actif ? 'Désactiver' : 'Réactiver'}
+          </button>
+          <button type="button" className="secondaire petit" disabled={bloque} onClick={reinitialiser}>
+            <Key /> Réinitialiser le mot de passe
+          </button>
+        </div>
+      )}
     </article>
   );
 }
 
-/** Liste des comptes, création et actions par compte. */
+/** Liste des comptes. Seul le propriétaire du site peut les créer ou les modifier ; les autres administrateurs les consultent. */
 export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
   const comptes = useDonnees<Compte[]>('/comptes');
   const [temporaire, setTemporaire] = useState<Temporaire | null>(null);
+  const peutGerer = moi.proprietaire;
 
   return (
     <div>
-      <p className="sous-titre-carte">
-        Chaque administrateur peut ajouter des comptes, changer un rôle, désactiver un accès ou réinitialiser un mot de passe.
-        Tu ne peux pas retirer tes propres droits : ton compte se gère dans « Mon compte ».
-      </p>
+      {peutGerer ? (
+        <p className="sous-titre-carte">
+          Tu es le propriétaire du site : toi seul ajoutes des comptes, changes un rôle, désactives un accès ou réinitialises
+          un mot de passe. Ton propre compte se gère dans « Mon compte ».
+        </p>
+      ) : (
+        <p className="sous-titre-carte">
+          Lecture seule : seul le propriétaire du site ajoute des comptes, change un rôle ou réinitialise un mot de passe.
+        </p>
+      )}
       {temporaire && <MotDePasseTemporaire temp={temporaire} onFermer={() => setTemporaire(null)} />}
-      <NouveauCompte
-        onCree={(t) => {
-          setTemporaire(t);
-          comptes.recharger();
-        }}
-      />
+      {peutGerer && (
+        <NouveauCompte
+          onCree={(t) => {
+            setTemporaire(t);
+            comptes.recharger();
+          }}
+        />
+      )}
       {comptes.erreur && <Erreur texte={comptes.erreur} />}
       {comptes.donnees === null && !comptes.erreur && <Chargement n={2} />}
       {comptes.donnees && (
@@ -240,6 +257,7 @@ export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
               key={c.id}
               compte={c}
               estMoi={c.email === moi.email}
+              peutGerer={peutGerer}
               onChange={comptes.recharger}
               onTemporaire={setTemporaire}
             />

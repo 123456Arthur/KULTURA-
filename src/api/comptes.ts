@@ -16,6 +16,8 @@ type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administr
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nomValide = (nom: string): boolean => nom.length >= 2 && nom.length <= 100;
+/** Message commun : seul le propriétaire écrit ; les autres administrateurs consultent seulement. */
+const REQUIS_PROPRIETAIRE = 'Réservé au propriétaire du site.';
 
 export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
   // Changement de son propre mot de passe : accessible même quand le changement est obligatoire.
@@ -55,18 +57,21 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
     return { ok: true, doitChangerMotDePasse: false };
   });
 
+  // Lecture seule pour tous les administrateurs (le propriétaire voit le même écran, avec les actions).
   app.get('/api/comptes', async (req, reply) => {
     if (!exiger(req, reply, 'administrateur')) return;
     const { rows } = await db().query(
-      `SELECT id, email, nom, role, actif, doit_changer_mot_de_passe, last_login_at, mot_de_passe_modifie_le, created_at
+      `SELECT id, email, nom, role, actif, proprietaire, doit_changer_mot_de_passe, last_login_at,
+              mot_de_passe_modifie_le, created_at
          FROM users
-        ORDER BY created_at, email`);
+        ORDER BY proprietaire DESC, created_at, email`);
     return rows;
   });
 
   app.post('/api/comptes', async (req, reply) => {
     const s = exiger(req, reply, 'administrateur');
     if (!s) return;
+    if (!s.proprietaire) return reply.code(403).send({ erreur: REQUIS_PROPRIETAIRE });
     const b = (req.body ?? {}) as Record<string, unknown>;
     const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
     const nom = typeof b.nom === 'string' ? b.nom.trim() : '';
@@ -95,10 +100,16 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
   app.patch('/api/comptes/:id', async (req, reply) => {
     const s = exiger(req, reply, 'administrateur');
     if (!s) return;
+    if (!s.proprietaire) return reply.code(403).send({ erreur: REQUIS_PROPRIETAIRE });
     const { id } = req.params as { id: string };
     if (!UUID.test(id)) return reply.code(404).send({ erreur: 'Compte introuvable.' });
-    const cible = (await db().query(`SELECT id, email, role, actif, nom FROM users WHERE id = $1`, [id])).rows[0];
+    const cible = (await db().query(
+      `SELECT id, email, role, actif, nom, proprietaire FROM users WHERE id = $1`, [id],
+    )).rows[0];
     if (!cible) return reply.code(404).send({ erreur: 'Compte introuvable.' });
+    if (cible.proprietaire) {
+      return reply.code(400).send({ erreur: 'Le compte propriétaire ne peut être ni rétrogradé, ni désactivé.' });
+    }
 
     const b = (req.body ?? {}) as { role?: unknown; actif?: unknown; nom?: unknown };
     const role = b.role === undefined ? cible.role : b.role;
@@ -136,6 +147,7 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
   app.post('/api/comptes/:id/reinitialiser', async (req, reply) => {
     const s = exiger(req, reply, 'administrateur');
     if (!s) return;
+    if (!s.proprietaire) return reply.code(403).send({ erreur: REQUIS_PROPRIETAIRE });
     const { id } = req.params as { id: string };
     if (!UUID.test(id)) return reply.code(404).send({ erreur: 'Compte introuvable.' });
     if (id === s.userId) {
@@ -143,7 +155,9 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
     }
     const temporaire = genererMotDePasseTemporaire();
     const { rows } = await db().query(
-      `UPDATE users SET password_hash = $2, doit_changer_mot_de_passe = true WHERE id = $1 RETURNING email`,
+      `UPDATE users SET password_hash = $2, doit_changer_mot_de_passe = true
+        WHERE id = $1 AND NOT proprietaire
+        RETURNING email`,
       [id, await hacherMotDePasse(temporaire)],
     );
     if (rows.length === 0) return reply.code(404).send({ erreur: 'Compte introuvable.' });
