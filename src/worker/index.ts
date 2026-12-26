@@ -50,8 +50,14 @@ async function alerte(type: string, pageId: string | null, postId: string | null
 }
 
 /** Détection : enregistre chaque nouvelle publication et planifie sa capture à published_at + 36 h. */
-export async function detecterPublications(): Promise<void> {
+/**
+ * Lit les publications de chaque page. Une page en échec n'empêche pas les autres d'être lues :
+ * le bilan indique combien de pages ont réussi, pour que la passe ne soit pas comptée à tort comme réussie.
+ */
+export async function detecterPublications(): Promise<{ pagesLues: number; pagesEnEchec: number }> {
   const pages = await pagesCollectables();
+  let pagesLues = 0;
+  let pagesEnEchec = 0;
   for (const page of pages) {
     try {
       const token = dechiffrer(page.token_chiffre);
@@ -87,10 +93,13 @@ export async function detecterPublications(): Promise<void> {
         }
         log('publication enregistrée', { page: page.code, post: p.id });
       }
+      pagesLues += 1;
     } catch (err) {
+      pagesEnEchec += 1;
       await gererErreurPermission(err, page, 'détection');
     }
   }
+  return { pagesLues, pagesEnEchec };
 }
 
 /** Snapshot des abonnés de chaque page (sert à la courbe d'évolution et à la progression). */

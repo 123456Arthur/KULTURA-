@@ -51,18 +51,23 @@ export function origineAcceptee(req: FastifyRequest): boolean {
   }
 }
 
+/**
+ * SameSite=Lax : le cookie accompagne l'utilisateur quand il ouvre le site depuis un lien (WhatsApp, Facebook, e-mail).
+ * Avec Strict, il disparaissait à ce moment-là et la connexion était redemandée. Les écritures restent protégées
+ * par le contrôle d'origine ci-dessus, qui refuse toute requête modifiante venant d'un autre site.
+ */
 export function poserCookieSession(reply: FastifyReply, jeton: string): void {
   reply.setCookie(NOM_COOKIE_SESSION, jeton, {
     httpOnly: true,
     secure: true,
-    sameSite: 'strict',
+    sameSite: 'lax',
     path: '/',
     maxAge: dureeSessionSecondes(),
   });
 }
 
 export function retirerCookieSession(reply: FastifyReply): void {
-  reply.clearCookie(NOM_COOKIE_SESSION, { httpOnly: true, secure: true, sameSite: 'strict', path: '/' });
+  reply.clearCookie(NOM_COOKIE_SESSION, { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
 }
 
 export function enregistrerProtection(app: FastifyInstance): void {

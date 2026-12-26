@@ -5,7 +5,8 @@
 name: collecte-reseaux
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Minutes 17 et 47 : évite les pointes de charge de GitHub à :00 et :30 (les déclenchements y sont souvent retardés).
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       mode:

@@ -1,27 +1,49 @@
 import { useState, type FormEvent } from 'react';
-import { api, type SessionUtilisateur } from '../api';
+import { api, ErreurServeurEnVeille, type SessionUtilisateur } from '../api';
 
-export default function Login({ onConnecte }: { onConnecte: (session: SessionUtilisateur) => void }) {
+/** Essais de connexion au total quand le serveur se réveille, et délai entre deux essais. */
+const ESSAIS_MAX = 6;
+const DELAI_ENTRE_ESSAIS_MS = 8000;
+
+export default function Login({
+  onConnecte,
+  raison,
+}: {
+  onConnecte: (session: SessionUtilisateur) => void;
+  /** Explication affichée en haut de la page (par exemple : session expirée). */
+  raison?: string | null;
+}) {
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
   const [erreur, setErreur] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
 
   async function envoyer(e: FormEvent) {
     e.preventDefault();
     setEnCours(true);
     setErreur(null);
-    try {
-      const session = await api<SessionUtilisateur>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, motDePasse }),
-      });
-      onConnecte(session);
-    } catch (err) {
-      setErreur((err as Error).message);
-    } finally {
-      setEnCours(false);
+    for (let essai = 1; essai <= ESSAIS_MAX; essai += 1) {
+      try {
+        const session = await api<SessionUtilisateur>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, motDePasse }),
+        });
+        onConnecte(session);
+        return;
+      } catch (err) {
+        // Le serveur n'a pas répondu : la tentative n'a pas été traitée, on la renvoie sans risque.
+        if (err instanceof ErreurServeurEnVeille && essai < ESSAIS_MAX) {
+          setInfo(`Le serveur se réveille. Nouvelle tentative automatique (${essai}/${ESSAIS_MAX - 1}).`);
+          await new Promise((resoudre) => setTimeout(resoudre, DELAI_ENTRE_ESSAIS_MS));
+          continue;
+        }
+        setErreur((err as Error).message);
+        break;
+      }
     }
+    setInfo(null);
+    setEnCours(false);
   }
 
   return (
@@ -35,6 +57,7 @@ export default function Login({ onConnecte }: { onConnecte: (session: SessionUti
           <h1>Bienvenue</h1>
           <p className="sous-titre">Connecte-toi pour suivre les performances de tes pages.</p>
         </div>
+        {raison && <p className="avis">{raison}</p>}
         <div className="formulaire">
           <label className="champ">
             Adresse e-mail
@@ -45,7 +68,8 @@ export default function Login({ onConnecte }: { onConnecte: (session: SessionUti
             <input type="password" autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} required />
           </label>
         </div>
-        {erreur && <p className="erreur">{erreur}</p>}
+        {info && <p className="avis" role="status">{info}</p>}
+        {erreur && <p className="erreur" role="alert">{erreur}</p>}
         <button type="submit" disabled={enCours}>{enCours ? 'Connexion…' : 'Se connecter'}</button>
       </form>
     </div>

@@ -106,7 +106,7 @@ describe.skipIf(!BASE_LOCALE)('Comptes, sessions et protections (base locale)', 
     expect(brut).toContain('__Host-session=');
     expect(brut).toContain('HttpOnly');
     expect(brut).toContain('Secure');
-    expect(brut).toContain('SameSite=Strict');
+    expect(brut).toContain('SameSite=Lax');
     expect(brut).toContain('Path=/');
   });
 

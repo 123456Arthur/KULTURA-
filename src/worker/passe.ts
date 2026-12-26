@@ -31,9 +31,11 @@ async function essayer<T>(nom: string, etape: () => Promise<T>): Promise<T | und
 export async function passeDeCollecte(): Promise<ResultatPasse> {
   const debut = Date.now();
   const identifiants = (await essayer('identifiants', resoudreIdentifiantsManquants)) ?? [];
-  // Lire les publications est le premier appel réel à Meta : s'il aboutit, la collecte fonctionne.
+  // Lire les publications est le premier appel réel à Meta. La passe n'est réussie que si au moins une page a été lue :
+  // si toutes échouent (jeton expiré, page inaccessible), elle n'est pas comptée comme réussie et l'alerte de retard se déclenche.
   const publicationsLues = await essayer('publications', async () => {
-    await detecterPublications();
+    const bilan = await detecterPublications();
+    if (bilan.pagesLues === 0) throw new Error(`Aucune page lue (${bilan.pagesEnEchec} en échec)`);
     return true as const;
   });
 

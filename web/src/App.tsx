@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
-import { api, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
+import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
 import Global from './pages/Global';
 import PagesListe from './pages/PagesListe';
@@ -88,29 +88,94 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
   );
 }
 
+/** Essais automatiques pendant le réveil du serveur gratuit : 12 essais espacés de 5 s, soit environ une minute. */
+const ESSAIS_REVEIL_MAX = 12;
+const DELAI_REVEIL_MS = 5000;
+
+/** Écran d'attente pendant le réveil du serveur. Il se relance seul, puis propose « Réessayer ». */
+function EcranReveil({ echec, onReessayer }: { echec: boolean; onReessayer: () => void }) {
+  return (
+    <div className="connexion-fond">
+      <div className="connexion" role="status" aria-live="polite">
+        <img className="connexion-logo" src="/logo-pilotage.png" alt="Pilotage. Voir. Comprendre. Piloter." width={1537} height={366} />
+        <div>
+          <h1>{echec ? 'Le serveur ne répond pas' : 'Un instant…'}</h1>
+          <p className="sous-titre">
+            {echec
+              ? 'Le serveur ne répond toujours pas. Vérifie ta connexion internet, puis réessaie.'
+              : 'Le serveur se réveille : l’hébergement gratuit met environ une minute à démarrer. La page se rechargera toute seule.'}
+          </p>
+        </div>
+        {echec && <button type="button" onClick={onReessayer}>Réessayer</button>}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   // undefined : vérification en cours · null : déconnecté · profil : connecté.
   const [session, setSession] = useState<SessionUtilisateur | null | undefined>(undefined);
+  // Serveur en veille : nombre d'essais faits, et échec définitif après le dernier essai.
+  const [reveil, setReveil] = useState<{ essais: number; echec: boolean } | null>(null);
+  // Explication affichée sur la page de connexion (session expirée).
+  const [raison, setRaison] = useState<string | null>(null);
+  const [relance, setRelance] = useState(0);
 
   useEffect(() => {
     let actif = true;
-    const verifier = () => {
+    let essais = 0;
+    let minuteur: number | undefined;
+
+    const verifier = (sessionExpiree: boolean) => {
+      window.clearTimeout(minuteur);
       api<SessionUtilisateur>('/me')
-        .then((s) => { if (actif) setSession(s); })
-        .catch(() => { if (actif) setSession(null); });
+        .then((s) => {
+          if (!actif) return;
+          setReveil(null);
+          setRaison(null);
+          setSession(s);
+        })
+        .catch((err: unknown) => {
+          if (!actif) return;
+          if (err instanceof ErreurServeurEnVeille) {
+            essais += 1;
+            if (essais > ESSAIS_REVEIL_MAX) {
+              setReveil({ essais, echec: true });
+              return;
+            }
+            setReveil({ essais, echec: false });
+            minuteur = window.setTimeout(() => verifier(sessionExpiree), DELAI_REVEIL_MS);
+            return;
+          }
+          setReveil(null);
+          setRaison(sessionExpiree ? 'Ta session a expiré (inactivité ou fin de session). Reconnecte-toi pour continuer.' : null);
+          setSession(null);
+        });
     };
-    verifier();
-    window.addEventListener(EVENEMENT_SESSION, verifier);
+
+    // Session expirée pendant l'utilisation : une requête a reçu 401.
+    const surSessionAVerifier = () => {
+      essais = 0;
+      verifier(true);
+    };
+    verifier(false);
+    window.addEventListener(EVENEMENT_SESSION, surSessionAVerifier);
     return () => {
       actif = false;
-      window.removeEventListener(EVENEMENT_SESSION, verifier);
+      window.clearTimeout(minuteur);
+      window.removeEventListener(EVENEMENT_SESSION, surSessionAVerifier);
     };
-  }, []);
+  }, [relance]);
 
   if (session === undefined) {
+    if (reveil) {
+      return <EcranReveil echec={reveil.echec} onReessayer={() => { setReveil(null); setRelance((r) => r + 1); }} />;
+    }
     return <div className="chargement-plein"><div className="squelette" style={{ width: 180, minHeight: 12 }} /></div>;
   }
-  if (session === null) return <Login onConnecte={setSession} />;
+  if (session === null) {
+    return <Login onConnecte={(s) => { setRaison(null); setSession(s); }} raison={raison} />;
+  }
   if (session.doitChangerMotDePasse) {
     return (
       <EcranChangementMotDePasse

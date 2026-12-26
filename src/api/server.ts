@@ -7,6 +7,8 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { db } from '../lib/db';
 import { passeDeCollecte } from '../worker/passe';
+import { doitLancerRattrapage } from '../lib/rattrapage-visite';
+import { lirePasseReussie } from '../lib/sante';
 import { rattraperTout } from '../worker/index';
 import { verifierJetonGitHub } from '../lib/passe-auth';
 import {
@@ -127,6 +129,7 @@ app.get('/api/sante', async () => ({ ok: true }));
 app.get('/api/me', async (req, reply) => {
   const s = req.session;
   if (!s) return reply.code(401).send({ erreur: 'Non authentifié' });
+  void rattraperALaVisite();
   return {
     role: s.role, nom: s.nom, email: s.email, doitChangerMotDePasse: s.doitChangerMotDePasse, proprietaire: s.proprietaire,
   };
@@ -527,6 +530,12 @@ let rattrapageEnCours = false;
 app.post('/api/internal/passe', async (req, reply) => {
   if (!(await autoriserAppelPlanifie(req))) return reply.code(401).send({ erreur: 'Non autorisé' });
   if (passeEnCours) return reply.code(409).send({ erreur: 'Une passe est déjà en cours' });
+  const debut = lancerPasse();
+  return reply.code(202).send({ accepte: true, debut: debut.toISOString() });
+});
+
+/** Lance la passe en arrière-plan. Une seule passe à la fois : le drapeau passeEnCours protège l'entrée. */
+function lancerPasse(): Date {
   passeEnCours = true;
   const debut = new Date();
   void passeDeCollecte()
@@ -536,8 +545,31 @@ app.post('/api/internal/passe', async (req, reply) => {
       cacheExcel.vider(); // les données ont changé : le prochain export est recalculé
       app.log.info({ duree_s: Math.round((Date.now() - debut.getTime()) / 1000) }, 'Passe de collecte terminée');
     });
-  return reply.code(202).send({ accepte: true, debut: debut.toISOString() });
-});
+  return debut;
+}
+
+/** Instant (ms) du dernier déclenchement de passe depuis une visite. Anti-rafale, en mémoire. */
+let derniereTentativeVisite = 0;
+
+/**
+ * Ouvrir le tableau de bord réveille le service gratuit : si la dernière passe réussie date de plus d'une heure,
+ * une passe démarre tout de suite. Filet de sécurité, le planificateur reste la source principale.
+ */
+async function rattraperALaVisite(): Promise<void> {
+  try {
+    const maintenant = Date.now();
+    const derniereReussie = await lirePasseReussie(db());
+    const doit = doitLancerRattrapage({
+      derniereReussie, derniereTentative: derniereTentativeVisite, maintenant, enCours: passeEnCours,
+    });
+    if (!doit) return;
+    derniereTentativeVisite = maintenant;
+    lancerPasse();
+    app.log.info('Collecte rattrapée à la visite : passe lancée');
+  } catch (err) {
+    app.log.warn({ err }, 'Rattrapage à la visite non lancé');
+  }
+}
 
 /** Rattrapage de l'historique : publications depuis une date, sans doublon. Lancé depuis GitHub Actions (mode rattrapage). */
 app.post('/api/internal/rattrapage', async (req, reply) => {

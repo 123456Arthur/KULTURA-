@@ -1281,3 +1281,15 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .tb-piste-plein, .tb-ligne, .tb-pub { transition: none; }
 }
+
+/* Messages de la page de connexion : session expirée, serveur en cours de réveil. */
+.connexion .avis {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: #6b4a06;
+  background: rgba(224, 168, 63, 0.18);
+  box-shadow: inset 3px 0 0 #e0a83f;
+}

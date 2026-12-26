@@ -19,13 +19,48 @@ export const EVENEMENT_SESSION = 'session-a-verifier';
 /** Réponses qui ne relancent pas la vérification de session (évite les boucles). */
 const CHEMINS_SANS_VERIFICATION = ['/auth/login', '/me'];
 
+/** Message affiché quand le serveur ne répond pas : hébergement gratuit en veille, ou connexion coupée. */
+export const MESSAGE_SERVEUR_EN_VEILLE =
+  'Le serveur ne répond pas encore. Il se réveille (hébergement gratuit, environ une minute), ou ta connexion est coupée.';
+
+/** Le serveur n'a pas répondu (veille, redémarrage, connexion coupée). Rien n'a été traité côté serveur. */
+export class ErreurServeurEnVeille extends Error {
+  constructor() {
+    super(MESSAGE_SERVEUR_EN_VEILLE);
+    this.name = 'ErreurServeurEnVeille';
+  }
+}
+
+/** Les lectures (GET) sont relancées toutes seules quand le serveur se réveille. Les écritures jamais. */
+const ESSAIS_LECTURE = 3;
+const DELAI_ENTRE_LECTURES_MS = 5000;
+const STATUTS_EN_VEILLE = [502, 503, 504];
+
 export async function api<T>(chemin: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api${chemin}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  const lecture = (options.method ?? 'GET').toUpperCase() === 'GET';
+  for (let essai = 1; ; essai += 1) {
+    try {
+      return await envoyer<T>(chemin, options);
+    } catch (err) {
+      if (!(err instanceof ErreurServeurEnVeille) || !lecture || essai >= ESSAIS_LECTURE) throw err;
+      await new Promise((resoudre) => setTimeout(resoudre, DELAI_ENTRE_LECTURES_MS));
+    }
+  }
+}
+
+async function envoyer<T>(chemin: string, options: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${chemin}`, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch {
+    throw new ErreurServeurEnVeille();
+  }
   if (!res.ok) {
+    if (STATUTS_EN_VEILLE.includes(res.status)) throw new ErreurServeurEnVeille();
     const corps = (await res.json().catch(() => ({}))) as { erreur?: string; code?: string };
     const sessionAVerifier = res.status === 401 || corps.code === 'CHANGEMENT_REQUIS';
     if (sessionAVerifier && !CHEMINS_SANS_VERIFICATION.includes(chemin)) {
