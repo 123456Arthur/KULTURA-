@@ -1,0 +1,13 @@
+{
+  "appId": "org.iiss.pilotagereseaux",
+  "appName": "Pilotage Réseaux",
+  "webDir": "www",
+  "server": {
+    "url": "https://pilotage-reseaux-81vv.onrender.com",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#f4f5f2",
+    "webContentsDebuggingEnabled": false
+  }
+}
