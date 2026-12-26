@@ -12,7 +12,7 @@ type Alerte = {
   page_code: string | null;
 };
 
-const LIBELLES: Record<string, string> = {
+export const LIBELLES: Record<string, string> = {
   capture_tardive: 'Publication détectée tard',
   erreur_permission: 'Accès Meta refusé',
   collecte_echouee: 'Collecte échouée',

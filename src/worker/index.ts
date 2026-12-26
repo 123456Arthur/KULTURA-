@@ -205,10 +205,6 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
       `UPDATE posts SET capture_status = $2, captured_at = now() WHERE id = $1`,
       [post.id, enRetard ? 'capturee_en_retard' : 'capturee'],
     );
-    if (!rattrapage && m.donneesIndisponibles.length > 0) {
-      await alerte('donnee_indisponible', post.page_id, post.id,
-        `Métriques indisponibles : ${m.donneesIndisponibles.join(', ')}`);
-    }
     await cloturerJob(job, 'termine', null, 'succes');
   } catch (err) {
     await gererEchecCapture(job, post, err);

@@ -57,6 +57,11 @@ function moyenneDe(valeurs: number[]): number {
 
 // ---------- Messages ----------
 
+/** Heures entières écoulées depuis une date passée (jamais négatif). */
+export function heuresDepuis(date: Date, maintenant: Date): number {
+  return Math.max(0, Math.floor((maintenant.getTime() - date.getTime()) / 3_600_000));
+}
+
 /** Date et heure en français, fuseau de Madagascar (ex. 23/12/2026 14:32). */
 export function dateHeureFr(date: Date): string {
   return date.toLocaleString('fr-FR', { timeZone: FUSEAU, dateStyle: 'short', timeStyle: 'short' });
@@ -118,6 +123,18 @@ async function mettreAJourAlerte(q: Requete, alerte: AlerteEtat): Promise<void> 
   }
 }
 
+/**
+ * Meta ne fournit pas toujours la portée ni les vues d’une publication : c’est une limite de Meta, pas une panne.
+ * L’application l’affiche déjà sur la publication (« Donnée indisponible »). Ces alertes ne sont donc plus créées,
+ * et les anciennes sont fermées automatiquement à la prochaine synchronisation.
+ */
+export async function fermerAlertesDonneesIndisponibles(q: Requete): Promise<void> {
+  await q.query(
+    `UPDATE alerts SET statut = 'resolue', resolved_at = now()
+      WHERE type = 'donnee_indisponible' AND statut <> 'resolue'`,
+  );
+}
+
 /** Santé de la collecte et de la base : deux alertes globales. */
 export async function synchroniserAlertesSante(
   q: Requete,
@@ -130,7 +147,7 @@ export async function synchroniserAlertesSante(
     pageId: null,
     active: collecte.enRetard,
     message: collecte.depuis
-      ? `Aucune collecte réussie depuis le ${dateHeureFr(collecte.depuis)}. Vérifiez le planificateur de collecte et le jeton Meta.`
+      ? `Aucune collecte réussie depuis le ${dateHeureFr(collecte.depuis)}, soit il y a ${heuresDepuis(collecte.depuis, maintenant)} h. Vérifiez le planificateur de collecte et le jeton Meta.`
       : 'Aucune collecte réussie n’est encore enregistrée. Vérifiez le planificateur de collecte et le jeton Meta.',
   });
 
@@ -244,6 +261,7 @@ export async function synchroniserAlertes(maintenant: Date = new Date()): Promis
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [VERROU_ALERTES]);
+    await fermerAlertesDonneesIndisponibles(client);
     await synchroniserAlertesSante(client, maintenant);
     await synchroniserAlertesPages(client, maintenant);
     await client.query('COMMIT');

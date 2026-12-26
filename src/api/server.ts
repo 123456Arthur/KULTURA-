@@ -259,7 +259,7 @@ app.get('/api/pages/:code/dashboard', async (req, reply) => {
 /** Publications d'une semaine ou d'un mois, avec filtres. */
 app.get('/api/posts', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
-  const q = (req.query ?? {}) as { page?: string; from?: unknown; to?: unknown; format?: string; tri?: string };
+  const q = (req.query ?? {}) as { page?: string; from?: unknown; to?: unknown; format?: string; tri?: string; limite?: string };
   const debut = lireDateSaisie(q.from);
   const fin = lireDateSaisie(q.to);
   if (debut === 'invalide' || fin === 'invalide') {
@@ -272,6 +272,7 @@ app.get('/api/posts', async (req, reply) => {
     likes: 'm.likes DESC NULLS LAST',
   };
   const ordre = tris[q.tri ?? 'date'] ?? tris.date;
+  const limite = Math.min(2000, Math.max(1, Math.floor(Number(q.limite)) || 2000));
   const { rows } = await db().query(
     `SELECT p.id, p.published_at, p.permalink, p.caption, p.format, p.capture_status,
             CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
@@ -286,8 +287,8 @@ app.get('/api/posts', async (req, reply) => {
         AND ($3::timestamptz IS NULL OR p.published_at < $3)
         AND ($4::text IS NULL OR p.format = $4)
       ORDER BY ${ordre}
-      LIMIT 2000`,
-    [q.page ?? null, debut ? debut.toISOString() : null, fin ? fin.toISOString() : null, q.format ?? null],
+      LIMIT $5`,
+    [q.page ?? null, debut ? debut.toISOString() : null, fin ? fin.toISOString() : null, q.format ?? null, limite],
   );
   return rows;
 });

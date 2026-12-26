@@ -51,13 +51,15 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
         <div className="marque">
           <img className="marque-image" src="/logo-marque.png" alt="Pilotage des réseaux" width={1537} height={290} />
         </div>
-        {liens.map((l) => (
-          <NavLink key={l.to} to={l.to} end={l.fin} className={({ isActive }) => (isActive ? 'actif' : undefined)}>
-            {l.icone}
-            <span>{l.libelle}</span>
-            {l.compteur ? <span className="compteur">{l.compteur}</span> : null}
-          </NavLink>
-        ))}
+        <div className="menu-liens">
+          {liens.map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.fin} className={({ isActive }) => (isActive ? 'actif' : undefined)}>
+              {l.icone}
+              <span>{l.libelle}</span>
+              {l.compteur ? <span className="compteur">{l.compteur}</span> : null}
+            </NavLink>
+          ))}
+        </div>
         <div className="menu-bas">
           <span className="menu-nom">{session.nom}</span>
           <button type="button" className="lien" onClick={deconnecter}>
