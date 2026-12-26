@@ -1,7 +1,7 @@
 // Éléments communs du site : photos avec repli, avatars, statuts, progression, états vides.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageOff, Sparkles } from 'lucide-react';
-import { api, A_COMPLETER, INDISPONIBLE, STATUT_LIBELLE } from './api';
+import { api, A_COMPLETER, INDISPONIBLE, STATUT_LIBELLE, telechargerFichier } from './api';
 
 /** Couleurs propres à chaque page (utilisées quand aucune photo n'est disponible). */
 const PALETTES: Record<string, [string, string]> = {
@@ -134,6 +134,42 @@ export function Erreur({ texte }: { texte: string }) {
 /** Date de début d'une fenêtre glissante, en ISO UTC. */
 export function depuisJours(jours: number): string {
   return new Date(Date.now() - jours * 86400_000).toISOString();
+}
+
+/** Bouton de téléchargement protégé par la session : montre l'avancement et explique les erreurs. */
+export function BoutonFichier({ chemin, nom, libelle, icone, secondaire = false }: {
+  chemin: string;
+  nom: string;
+  libelle: string;
+  icone: ReactNode;
+  secondaire?: boolean;
+}) {
+  const [etat, setEtat] = useState<'repos' | 'en-cours' | 'erreur'>('repos');
+  const [message, setMessage] = useState('');
+
+  async function lancer() {
+    setEtat('en-cours');
+    setMessage('');
+    try {
+      await telechargerFichier(chemin, nom);
+      setEtat('repos');
+    } catch (err) {
+      setEtat('erreur');
+      setMessage(err instanceof Error ? err.message : 'Le téléchargement a échoué.');
+    }
+  }
+
+  const enCours = etat === 'en-cours';
+  return (
+    <div className="bouton-fichier">
+      <button type="button" className={secondaire ? 'bouton secondaire' : 'bouton'} onClick={lancer} disabled={enCours} aria-busy={enCours}>
+        {icone} {enCours ? 'Préparation du fichier…' : libelle}
+      </button>
+      <p className={etat === 'erreur' ? 'aide-fichier aide-erreur' : 'aide-fichier'} role="status" aria-live="polite">
+        {enCours ? 'Le fichier se prépare : cela peut prendre une trentaine de secondes.' : etat === 'erreur' ? message : ''}
+      </p>
+    </div>
+  );
 }
 
 export { A_COMPLETER, INDISPONIBLE };

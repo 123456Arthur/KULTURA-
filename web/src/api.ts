@@ -36,6 +36,39 @@ export async function api<T>(chemin: string, options: RequestInit = {}): Promise
   return res.json() as Promise<T>;
 }
 
+/**
+ * Télécharge un fichier protégé par la session (Excel, CSV). Les erreurs sont expliquées en français,
+ * jamais affichées comme une page brute du serveur.
+ */
+export async function telechargerFichier(chemin: string, nomParDefaut: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${chemin}`, { credentials: 'include' });
+  } catch {
+    throw new Error('Connexion impossible : vérifie ta connexion internet, puis réessaie.');
+  }
+  if (!res.ok) {
+    if (res.status === 401) {
+      window.dispatchEvent(new Event(EVENEMENT_SESSION));
+      throw new Error('Ta session a expiré : reconnecte-toi, puis réessaie.');
+    }
+    if (res.status >= 500) {
+      throw new Error('Le serveur est occupé ou se réveille (hébergement gratuit). Réessaie dans une minute.');
+    }
+    const corps = (await res.json().catch(() => ({}))) as { erreur?: string };
+    throw new Error(corps.erreur ?? `Le téléchargement a échoué (erreur ${res.status}).`);
+  }
+  const nom = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? nomParDefaut;
+  const url = URL.createObjectURL(await res.blob());
+  const lien = document.createElement('a');
+  lien.href = url;
+  lien.download = nom;
+  document.body.appendChild(lien);
+  lien.click();
+  lien.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Formate une date UTC dans le fuseau d'affichage. */
 export function dateLocale(iso: string | null | undefined): string {
   if (!iso) return A_COMPLETER;

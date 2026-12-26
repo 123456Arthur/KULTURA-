@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { depuisJours } from '../ui';
-import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
+import { BoutonFichier, Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
 import { CartePhoto, FenetrePublication, type Publication } from '../Galerie';
 import type { PageCarte } from '../CartePage';
 
@@ -30,17 +30,13 @@ export default function Publications() {
   const [au, setAu] = useState('2026-12-31');
   const periodeValide = !du || !au || du <= au;
 
-  // Lien d'export : suit la période et la page choisies (le fichier porte les données, sans responsable ni token).
-  const { lienExport, lienExcel } = useMemo(() => {
+  // Suite d'adresse d'export : suit la période et la page choisies (le fichier porte les données, sans responsable ni token).
+  const suite = useMemo(() => {
     const params = new URLSearchParams();
     if (du) params.set('from', du);
     if (au) params.set('to', au);
     if (page) params.set('page', page);
-    const suite = params.toString();
-    return {
-      lienExport: `/api/exports/publications.csv?${suite}`,
-      lienExcel: `/api/exports/pilotage.xlsx?${suite}`,
-    };
+    return params.toString();
   }, [du, au, page]);
 
   // Adresse stable : sans cela, chaque rendu relancerait la requête.
@@ -101,7 +97,7 @@ export default function Publications() {
           </label>
         </div>
         {periodeValide ? (
-          <div className="ligne-action"><a className="bouton" href={lienExcel}><FileSpreadsheet /> Télécharger le tableau Excel</a><a className="bouton secondaire" href={lienExport}><Download /> CSV</a></div>
+          <div className="ligne-action"><BoutonFichier chemin={`/exports/pilotage.xlsx?${suite}`} nom="pilotage-reseaux.xlsx" libelle="Télécharger le tableau Excel" icone={<FileSpreadsheet />} /><BoutonFichier chemin={`/exports/publications.csv?${suite}`} nom="publications.csv" libelle="CSV" icone={<Download />} secondaire /></div>
         ) : (
           <p className="discret" style={{ margin: 0 }}>La date de fin doit être après la date de début.</p>
         )}

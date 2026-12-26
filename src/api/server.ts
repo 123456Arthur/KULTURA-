@@ -24,6 +24,7 @@ import { progressionAbonnes, statutObjectif } from '../lib/calculs';
 import { calculerTableauGlobal } from '../lib/tableau-global';
 import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
 import { construireClasseurPilotage } from '../lib/export-classeur';
+import { creerCacheExport } from '../lib/export-cache';
 import { enregistrerExpert } from './expert';
 import { synchroniserAlertes } from '../lib/alertes';
 import {
@@ -460,6 +461,9 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
   );
 });
 
+/** Classeurs gardés quelques minutes : un seul calcul à la fois (mémoire limitée), demandes identiques partagées. */
+const cacheExcel = creerCacheExport<Buffer>(5 * 60_000);
+
 /**
  * Classeur Excel complet : tableau de bord, publications, classement, semaines, mois, jours et heures,
  * abonnés, alertes et notes. Mêmes chiffres que l'écran : tout vient de export-donnees.ts.
@@ -474,8 +478,10 @@ app.get('/api/exports/pilotage.xlsx', async (req, reply) => {
     au: demande.valeur.au ?? aujourdhuiMadagascar(),
     page: demande.valeur.page,
   };
-  const donnees = await chargerDonneesExport(periode);
-  const classeur = await construireClasseurPilotage(donnees);
+  const cle = `${periode.du}|${periode.au}|${periode.page ?? ''}`;
+  const classeur = await cacheExcel.obtenir(cle, async () =>
+    construireClasseurPilotage(await chargerDonneesExport(periode)),
+  );
   const nomFichier = `pilotage-reseaux_${periode.page ?? 'toutes-les-pages'}_${periode.du}_au_${periode.au}.xlsx`;
   reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);
@@ -526,6 +532,7 @@ app.post('/api/internal/passe', async (req, reply) => {
     .catch((err: unknown) => app.log.error({ err }, 'Passe de collecte interrompue'))
     .finally(() => {
       passeEnCours = false;
+      cacheExcel.vider(); // les données ont changé : le prochain export est recalculé
       app.log.info({ duree_s: Math.round((Date.now() - debut.getTime()) / 1000) }, 'Passe de collecte terminée');
     });
   return reply.code(202).send({ accepte: true, debut: debut.toISOString() });
