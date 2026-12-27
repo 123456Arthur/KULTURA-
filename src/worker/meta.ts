@@ -89,6 +89,86 @@ function deduireFormat(p: any): string | null {
   return null;
 }
 
+/**
+ * Métriques d'insights d'une publication. Meta a retiré post_impressions_unique (portée) : la portée se lit
+ * désormais avec post_total_media_view_unique, et les vues avec post_media_view (photos, vidéos, carrousels).
+ * Les noms sont regroupés ici pour être changés en un seul endroit si Meta les modifie encore.
+ */
+export const METRIQUES_INSIGHTS_POST = {
+  portee: 'post_total_media_view_unique',
+  vues: 'post_media_view',
+} as const;
+
+export interface ErreurInsight {
+  metrique: string;
+  /** Motif renvoyé par Meta, nettoyé : jamais de jeton, jamais d'adresse. */
+  motif: string;
+}
+
+export interface InsightsLus {
+  reach: number | null;
+  views: number | null;
+  erreurs: ErreurInsight[];
+  /** Vrai si Meta est en panne ou si sa limite d'appels est atteinte : la lecture doit être reprise plus tard. */
+  transitoire: boolean;
+}
+
+/** Motif d'une erreur, nettoyé : un jeton ne doit jamais se retrouver dans les données enregistrées. */
+function motifErreur(err: MetaApiError): string {
+  return err.message.replace(/EAA[\w-]+/g, '[jeton masqué]').slice(0, 300);
+}
+
+function valeurInsight(body: any, metrique: string): number | null {
+  const item = (body?.data ?? []).find((i: any) => i?.name === metrique);
+  const valeur = item?.values?.[0]?.value;
+  return typeof valeur === 'number' ? valeur : null;
+}
+
+/**
+ * Lit la portée et les vues d'une publication, en un seul appel. Si Meta refuse une métrique (400 ou 403),
+ * chaque métrique est relue seule : celle qui fonctionne est gardée, et le motif de l'autre est noté.
+ * Un jeton invalide (401) est relancé. Une panne ou une limite (0, 429, 5xx) est signalée comme transitoire.
+ */
+export async function lireInsightsPost(postId: string, token: string): Promise<InsightsLus> {
+  const metriques: string[] = Object.values(METRIQUES_INSIGHTS_POST);
+  const valeurs = new Map<string, number>();
+  const erreurs: ErreurInsight[] = [];
+  const enregistrer = (metrique: string, body: any) => {
+    const valeur = valeurInsight(body, metrique);
+    if (valeur !== null) valeurs.set(metrique, valeur);
+    else erreurs.push({ metrique, motif: 'Meta n’a renvoyé aucune valeur' });
+  };
+  const bilan = (transitoire: boolean): InsightsLus => ({
+    reach: valeurs.get(METRIQUES_INSIGHTS_POST.portee) ?? null,
+    views: valeurs.get(METRIQUES_INSIGHTS_POST.vues) ?? null,
+    erreurs,
+    transitoire,
+  });
+
+  try {
+    const body = await graphGet(`/${postId}/insights`, token, { metric: metriques.join(',') });
+    for (const m of metriques) enregistrer(m, body);
+    return bilan(false);
+  } catch (err) {
+    if (!(err instanceof MetaApiError) || err.status === 401) throw err;
+    if (err.status === 0 || err.status === 429 || err.status >= 500) {
+      for (const m of metriques) erreurs.push({ metrique: m, motif: motifErreur(err) });
+      return bilan(true);
+    }
+  }
+
+  // 400 ou 403 : Meta refuse une métrique (retirée, ou permission absente). Chaque métrique est relue seule.
+  for (const m of metriques) {
+    try {
+      enregistrer(m, await graphGet(`/${postId}/insights`, token, { metric: m }));
+    } catch (err) {
+      if (!(err instanceof MetaApiError) || err.status === 401) throw err;
+      erreurs.push({ metrique: m, motif: motifErreur(err) });
+    }
+  }
+  return bilan(false);
+}
+
 /** Abonnés de la page à l'instant de la capture. */
 export async function lireAbonnes(pageId: string, token: string): Promise<number | null> {
   const body = await graphGet(`/${pageId}`, token, { fields: 'followers_count' });
@@ -106,22 +186,10 @@ export async function lireMetriquesPost(postId: string, token: string, pageId: s
 
   const { likes, comments, shares, indisponibles: donneesIndisponibles } = compteursDepuisLecture(base);
 
-  // Insights : métriques lues telles que renvoyées. Une métrique absente = indisponible.
-  let views: number | null = null;
-  let reach: number | null = null;
-  try {
-    const insights = await graphGet(`/${postId}/insights`, token, {
-      metric: 'post_impressions_unique,post_video_views',
-    });
-    for (const item of insights?.data ?? []) {
-      const valeur = item?.values?.[0]?.value;
-      if (item.name === 'post_impressions_unique' && typeof valeur === 'number') reach = valeur;
-      if (item.name === 'post_video_views' && typeof valeur === 'number') views = valeur;
-    }
-  } catch (err) {
-    // Une erreur d'insights ne doit pas bloquer les autres métriques, mais elle est signalée.
-    if (err instanceof MetaApiError && err.permanent) throw err;
-  }
+  // Insights : portée et vues. Une métrique absente ou refusée reste « Donnée indisponible », avec son motif (raw).
+  const insights = await lireInsightsPost(postId, token);
+  const reach = insights.reach;
+  const views = insights.views;
   if (reach === null) donneesIndisponibles.push('reach');
   if (views === null) donneesIndisponibles.push('views');
 
@@ -136,7 +204,7 @@ export async function lireMetriquesPost(postId: string, token: string, pageId: s
     reach,
     followersAtCapture,
     donneesIndisponibles,
-    raw: { base, reach, views },
+    raw: { base, insights: { reach, views }, erreurs_insights: insights.erreurs },
   };
 }
 

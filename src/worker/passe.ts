@@ -7,6 +7,7 @@ import { resoudreIdentifiantsManquants } from './resoudre';
 import { cacherPhotos, type ResultatMedias } from './medias';
 import { marquerPasseReussie } from '../lib/sante';
 import { synchroniserAlertes } from '../lib/alertes';
+import { reprendreInsightsManquants } from './insights';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
 
@@ -49,6 +50,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
 
   const photos = (await essayer('photos', cacherPhotos)) ?? null;
   await essayer('captures', () => traiterJusquaVide(150 * 1000));
+  // Portées et vues absentes des captures faites avant la correction : un petit lot relu à chaque passe.
+  await essayer('insights', () => reprendreInsightsManquants());
   if (publicationsLues) await essayer('sante', () => marquerPasseReussie(new Date()));
   // Alertes recalculées à chaque passe : elles restent à jour même si personne n’ouvre l’application.
   await essayer('alertes', () => synchroniserAlertes(new Date()));
