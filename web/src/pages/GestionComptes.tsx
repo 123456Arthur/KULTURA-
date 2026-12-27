@@ -1,7 +1,7 @@
 // Administrateurs et accès : création de comptes, rôles, activation, réinitialisation et journal de sécurité.
-import { useState, type FormEvent } from 'react';
-import { Copy, Key, Plus, UserCheck, UserX } from 'lucide-react';
-import { api, dateLocale, type SessionUtilisateur } from '../api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Copy, Key, Mail, Plus, UserCheck, UserX } from 'lucide-react';
+import { api, dateLocale, EVENEMENT_JOURNAL, type SessionUtilisateur } from '../api';
 import { Chargement, Erreur, useDonnees, Vide } from '../ui';
 import { ROLE_LIBELLE } from './MonCompte';
 
@@ -43,6 +43,7 @@ const LIBELLES_ACTION: Record<string, string> = {
   mot_de_passe_reinitialise: 'Mot de passe réinitialisé',
   compte_cree: 'Compte créé',
   compte_modifie: 'Compte modifié',
+  courriel_modifie: 'Adresse e-mail modifiée',
   alerte_mise_a_jour: 'Alerte mise à jour',
 };
 
@@ -144,6 +145,8 @@ function LigneCompte({ compte, estMoi, peutGerer, onChange, onTemporaire }: {
 }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [adresseOuverte, setAdresseOuverte] = useState(false);
+  const [nouvelleAdresse, setNouvelleAdresse] = useState('');
   // Le propriétaire ne se rétrograde pas, ne se désactive pas, et ne se réinitialise pas depuis cette liste.
   const bloque = estMoi || compte.proprietaire || !peutGerer || enCours;
 
@@ -152,6 +155,22 @@ function LigneCompte({ compte, estMoi, peutGerer, onChange, onTemporaire }: {
     setErreur(null);
     try {
       await api(`/comptes/${compte.id}`, { method: 'PATCH', body: JSON.stringify(corps) });
+      onChange();
+    } catch (err) {
+      setErreur((err as Error).message);
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  async function changerAdresse(e: FormEvent) {
+    e.preventDefault();
+    setEnCours(true);
+    setErreur(null);
+    try {
+      await api(`/comptes/${compte.id}`, { method: 'PATCH', body: JSON.stringify({ email: nouvelleAdresse }) });
+      setAdresseOuverte(false);
+      setNouvelleAdresse('');
       onChange();
     } catch (err) {
       setErreur((err as Error).message);
@@ -212,10 +231,53 @@ function LigneCompte({ compte, estMoi, peutGerer, onChange, onTemporaire }: {
           >
             {compte.actif ? <UserX /> : <UserCheck />} {compte.actif ? 'Désactiver' : 'Réactiver'}
           </button>
+          <button
+            type="button"
+            className="secondaire petit"
+            disabled={bloque}
+            aria-expanded={adresseOuverte}
+            onClick={() => setAdresseOuverte((ouvert) => !ouvert)}
+          >
+            <Mail /> Changer l’adresse
+          </button>
           <button type="button" className="secondaire petit" disabled={bloque} onClick={reinitialiser}>
             <Key /> Réinitialiser le mot de passe
           </button>
         </div>
+      )}
+      {peutGerer && !compte.proprietaire && adresseOuverte && (
+        <form className="compte-adresse" onSubmit={changerAdresse}>
+          <label className="champ">
+            Nouvelle adresse e-mail de {compte.nom}
+            <input
+              type="email"
+              autoComplete="off"
+              value={nouvelleAdresse}
+              onChange={(e) => setNouvelleAdresse(e.target.value)}
+              maxLength={254}
+              required
+            />
+          </label>
+          <p className="discret">
+            Le mot de passe ne change pas. Le compte se connecte désormais avec cette adresse, et ses sessions actuelles sont fermées.
+          </p>
+          <div className="ligne-action">
+            <button type="submit" className="petit" disabled={enCours}>
+              {enCours ? 'Enregistrement…' : 'Enregistrer l’adresse'}
+            </button>
+            <button
+              type="button"
+              className="secondaire petit"
+              disabled={enCours}
+              onClick={() => {
+                setAdresseOuverte(false);
+                setErreur(null);
+              }}
+            >
+              Annuler
+            </button>
+          </div>
+        </form>
       )}
     </article>
   );
@@ -226,6 +288,11 @@ export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
   const comptes = useDonnees<Compte[]>('/comptes');
   const [temporaire, setTemporaire] = useState<Temporaire | null>(null);
   const peutGerer = moi.proprietaire;
+  /** Après toute modification, la liste et le journal de sécurité se relisent ensemble. */
+  const rafraichir = () => {
+    comptes.recharger();
+    window.dispatchEvent(new Event(EVENEMENT_JOURNAL));
+  };
 
   return (
     <div>
@@ -244,7 +311,7 @@ export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
         <NouveauCompte
           onCree={(t) => {
             setTemporaire(t);
-            comptes.recharger();
+            rafraichir();
           }}
         />
       )}
@@ -258,7 +325,7 @@ export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
               compte={c}
               estMoi={c.email === moi.email}
               peutGerer={peutGerer}
-              onChange={comptes.recharger}
+              onChange={rafraichir}
               onTemporaire={setTemporaire}
             />
           ))}
@@ -271,6 +338,11 @@ export function GestionComptes({ moi }: { moi: SessionUtilisateur }) {
 /** Journal des 100 dernières actions sensibles. Aucun mot de passe n'y figure. */
 export function JournalSecurite() {
   const journal = useDonnees<Entree[]>('/journal');
+  const relireJournal = journal.recharger;
+  useEffect(() => {
+    window.addEventListener(EVENEMENT_JOURNAL, relireJournal);
+    return () => window.removeEventListener(EVENEMENT_JOURNAL, relireJournal);
+  }, [relireJournal]);
   if (journal.erreur) return <Erreur texte={journal.erreur} />;
   if (journal.donnees === null) return <Chargement n={1} />;
   if (journal.donnees.length === 0) return <Vide titre="Aucune action enregistrée pour l’instant." />;

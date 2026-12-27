@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { courrielConfigure, envoyerCourriel, variablesSmtpManquantes, type TransportCourriel } from '../src/lib/courriel';
 import {
   ADRESSE_PUBLIQUE_PAR_DEFAUT, DUREE_LIEN_MINUTES, empreinteJeton, genererJeton, lienReinitialisation,
-  messageReinitialisation, messageTest,
+  messageAdresseModifiee, messageReinitialisation, messageTest,
 } from '../src/lib/reinitialisation';
 
 const VARIABLES_SMTP = ['SMTP_HOTE', 'SMTP_PORT', 'SMTP_UTILISATEUR', 'SMTP_MOT_DE_PASSE', 'SMTP_EXPEDITEUR'];
@@ -105,6 +105,15 @@ describe('Messages', () => {
     const message = messageTest({ a: 'x@exemple.test', nom: 'Arthur' });
     expect(message.a).toBe('x@exemple.test');
     expect(message.texte).toContain('fonctionne');
+  });
+
+  it('avis à l’ancienne adresse : échappe le nom, sans lien ni mot de passe', () => {
+    const message = messageAdresseModifiee({ a: 'ancienne@exemple.test', nom: '<b>Arthur</b>' });
+    expect(message.a).toBe('ancienne@exemple.test');
+    expect(message.texte).toContain('vient d’être modifiée');
+    expect(message.texte).not.toMatch(/https?:\/\//);
+    expect(message.html).not.toContain('<b>Arthur</b>');
+    expect(message.html).toContain('&lt;b&gt;Arthur&lt;/b&gt;');
   });
 });
 

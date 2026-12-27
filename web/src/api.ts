@@ -16,6 +16,9 @@ export type SessionUtilisateur = {
 /** Événement émis quand la session doit être vérifiée de nouveau : expirée, révoquée ou changement requis. */
 export const EVENEMENT_SESSION = 'session-a-verifier';
 
+/** Événement émis quand une adresse, un mot de passe ou un compte change : le journal de sécurité se relit. */
+export const EVENEMENT_JOURNAL = 'journal-a-recharger';
+
 /** Réponses qui ne relancent pas la vérification de session (évite les boucles). */
 const CHEMINS_SANS_VERIFICATION = ['/auth/login', '/me'];
 

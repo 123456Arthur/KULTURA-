@@ -1,8 +1,8 @@
 // Mon compte : changement de son propre mot de passe, et écran de changement obligatoire.
 // Le serveur refait toutes les vérifications ; ici on évite seulement les allers-retours inutiles.
 import { useEffect, useState, type FormEvent } from 'react';
-import { Key, LogOut } from 'lucide-react';
-import { api, type SessionUtilisateur } from '../api';
+import { Key, LogOut, Mail } from 'lucide-react';
+import { api, EVENEMENT_JOURNAL, EVENEMENT_SESSION, type SessionUtilisateur } from '../api';
 
 export const ROLE_LIBELLE: Record<string, string> = {
   administrateur: 'Administrateur',
@@ -50,6 +50,7 @@ export function FormulaireMotDePasse({ onReussi }: { onReussi?: () => void }) {
       setNouveau('');
       setConfirmation('');
       setSucces(true);
+      window.dispatchEvent(new Event(EVENEMENT_JOURNAL));
       onReussi?.();
     } catch (err) {
       setErreur((err as Error).message);
@@ -116,8 +117,74 @@ export function MonCompte({ moi }: { moi: SessionUtilisateur }) {
       </p>
       <p className="sous-titre-carte">Changer ton mot de passe ferme la session sur tous les autres appareils.</p>
       <FormulaireMotDePasse />
+      <FormulaireCourriel adresseActuelle={moi.email} />
       {moi.proprietaire && <EnvoiCourriels />}
     </div>
+  );
+}
+
+/** Changement de sa propre adresse : le mot de passe actuel est demandé, et les autres appareils sont déconnectés. */
+export function FormulaireCourriel({ adresseActuelle }: { adresseActuelle: string }) {
+  const [nouvelle, setNouvelle] = useState('');
+  const [motDePasse, setMotDePasse] = useState('');
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [succes, setSucces] = useState<string | null>(null);
+
+  async function envoyer(e: FormEvent) {
+    e.preventDefault();
+    setErreur(null);
+    setSucces(null);
+    setEnCours(true);
+    try {
+      const reponse = await api<{ ok: true; email: string }>('/auth/courriel-changer', {
+        method: 'POST',
+        body: JSON.stringify({ motDePasse, nouveauCourriel: nouvelle }),
+      });
+      setMotDePasse('');
+      setNouvelle('');
+      setSucces(`Adresse enregistrée : ${reponse.email}. Les autres appareils ont été déconnectés.`);
+      // Le serveur renouvelle ta session : on relit le compte pour afficher la nouvelle adresse partout.
+      window.dispatchEvent(new Event(EVENEMENT_SESSION));
+      window.dispatchEvent(new Event(EVENEMENT_JOURNAL));
+    } catch (err) {
+      setErreur((err as Error).message);
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  return (
+    <form className="bloc-compte" onSubmit={envoyer}>
+      <h3>Adresse e-mail</h3>
+      <p className="sous-titre-carte">
+        Adresse actuelle : <strong>{adresseActuelle}</strong>. Les liens « Mot de passe oublié » sont envoyés à cette adresse.
+      </p>
+      <div className="deux">
+        <label className="champ">
+          Nouvelle adresse e-mail
+          <input type="email" autoComplete="email" value={nouvelle} onChange={(e) => setNouvelle(e.target.value)} maxLength={254} required />
+        </label>
+        <label className="champ">
+          Mot de passe actuel
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={motDePasse}
+            onChange={(e) => setMotDePasse(e.target.value)}
+            maxLength={128}
+            required
+          />
+        </label>
+      </div>
+      {erreur && <p className="erreur" role="alert">{erreur}</p>}
+      {succes && <p className="ok" role="status">{succes}</p>}
+      <div className="ligne-action">
+        <button type="submit" disabled={enCours}>
+          <Mail /> {enCours ? 'Enregistrement…' : 'Changer l’adresse'}
+        </button>
+      </div>
+    </form>
   );
 }
 

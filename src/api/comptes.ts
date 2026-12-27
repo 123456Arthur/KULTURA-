@@ -11,6 +11,8 @@ import {
   revoquerSessionsDuCompte, SEUIL_COMPTE, verifierMotDePasse, type SessionCourante,
 } from './auth';
 import { poserCookieSession } from './protection';
+import { courrielConfigure, envoyerCourriel } from '../lib/courriel';
+import { messageAdresseModifiee } from '../lib/reinitialisation';
 
 type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administrateur') => any;
 
@@ -18,6 +20,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nomValide = (nom: string): boolean => nom.length >= 2 && nom.length <= 100;
 /** Message commun : seul le propriétaire écrit ; les autres administrateurs consultent seulement. */
 const REQUIS_PROPRIETAIRE = 'Réservé au propriétaire du site.';
+
+/**
+ * Avis à l'ancienne adresse, sans retarder la réponse. Rien n'est envoyé si l'envoi n'est pas configuré,
+ * et une erreur d'envoi n'est jamais montrée à la personne (l'adresse n'apparaît pas dans le journal d'erreur).
+ */
+function avertirAncienneAdresse(ancienne: string, nom: string): void {
+  if (!courrielConfigure()) return;
+  envoyerCourriel(messageAdresseModifiee({ a: ancienne, nom })).catch((err: Error) => {
+    console.error(`Avis de changement d’adresse non envoyé : ${err.message}`);
+  });
+}
 
 export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
   // Changement de son propre mot de passe : accessible même quand le changement est obligatoire.
@@ -55,6 +68,47 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
     await auditer(s.userId, 'mot_de_passe_modifie', s.email);
     poserCookieSession(reply, await creerSession(s.userId));
     return { ok: true, doitChangerMotDePasse: false };
+  });
+
+  // Changement de sa propre adresse e-mail : le mot de passe actuel est demandé, toutes les autres sessions sont
+  // fermées, et l'ancienne adresse reçoit un avis.
+  app.post('/api/auth/courriel-changer', async (req, reply) => {
+    const s = req.session as SessionCourante | null;
+    if (!s) return reply.code(401).send({ erreur: 'Non authentifié' });
+    const { motDePasse, nouveauCourriel } = (req.body ?? {}) as { motDePasse?: unknown; nouveauCourriel?: unknown };
+    if (typeof motDePasse !== 'string' || typeof nouveauCourriel !== 'string') {
+      return reply.code(400).send({ erreur: 'Données invalides' });
+    }
+    const nouvelle = nouveauCourriel.trim().toLowerCase();
+    if (!adresseValide(nouvelle)) return reply.code(400).send({ erreur: 'Adresse e-mail invalide.' });
+    // Même limite que le changement de mot de passe : les mauvais mots de passe comptent ensemble.
+    const cle = `compte:${s.userId}`;
+    const minutes = await blocageConnexion([cle]);
+    if (minutes !== null) {
+      return reply.code(429).send({ erreur: `Trop de tentatives. Réessaie dans ${minutes} minute(s).` });
+    }
+    const u = (await db().query(`SELECT email, nom, password_hash FROM users WHERE id = $1 AND actif`, [s.userId])).rows[0];
+    if (!u) return reply.code(401).send({ erreur: 'Non authentifié' });
+    const motValide = motDePasse.length <= LONGUEUR_MAX_MOT_DE_PASSE && (await verifierMotDePasse(motDePasse, u.password_hash));
+    if (!motValide) {
+      await enregistrerEchecConnexion([{ cle, seuil: SEUIL_COMPTE }]);
+      return reply.code(403).send({ erreur: 'Le mot de passe actuel est incorrect.' });
+    }
+    await effacerEchecsConnexion(cle);
+    if (nouvelle === u.email) return reply.code(400).send({ erreur: 'C’est déjà ton adresse.' });
+    try {
+      await db().query(`UPDATE users SET email = $2 WHERE id = $1`, [s.userId, nouvelle]);
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        return reply.code(409).send({ erreur: 'Un compte existe déjà avec cette adresse.' });
+      }
+      throw err;
+    }
+    await revoquerSessionsDuCompte(s.userId);
+    await auditer(s.userId, 'courriel_modifie', nouvelle, { ancienne: u.email });
+    avertirAncienneAdresse(u.email, u.nom);
+    poserCookieSession(reply, await creerSession(s.userId));
+    return { ok: true, email: nouvelle };
   });
 
   // Lecture seule pour tous les administrateurs (le propriétaire voit le même écran, avec les actions).
@@ -111,10 +165,12 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
       return reply.code(400).send({ erreur: 'Le compte propriétaire ne peut être ni rétrogradé, ni désactivé.' });
     }
 
-    const b = (req.body ?? {}) as { role?: unknown; actif?: unknown; nom?: unknown };
+    const b = (req.body ?? {}) as { role?: unknown; actif?: unknown; nom?: unknown; email?: unknown };
     const role = b.role === undefined ? cible.role : b.role;
     const actif = b.actif === undefined ? cible.actif : b.actif;
     const nom = b.nom === undefined ? cible.nom : typeof b.nom === 'string' ? b.nom.trim() : null;
+    const email = b.email === undefined ? cible.email : typeof b.email === 'string' ? b.email.trim().toLowerCase() : null;
+    if (email === null || !adresseValide(email)) return reply.code(400).send({ erreur: 'Adresse e-mail invalide.' });
     if (!estRole(role)) return reply.code(400).send({ erreur: 'Rôle invalide.' });
     if (typeof actif !== 'boolean') return reply.code(400).send({ erreur: 'Statut invalide.' });
     if (nom === null || !nomValide(nom)) {
@@ -135,12 +191,30 @@ export function enregistrerComptes(app: FastifyInstance, exiger: Exiger): void {
         return reply.code(400).send({ erreur: 'Il doit rester au moins un administrateur actif.' });
       }
     }
-    await db().query(`UPDATE users SET role = $2, actif = $3, nom = $4 WHERE id = $1`, [id, role, actif, nom]);
-    // Un compte désactivé ou dont le rôle change perd ses sessions : l'effet est immédiat.
-    if (!actif || role !== cible.role) await revoquerSessionsDuCompte(id);
-    await auditer(s.userId, 'compte_modifie', cible.email, {
-      role, actif, role_precedent: cible.role, actif_precedent: cible.actif,
-    });
+    const changeEmail = email !== cible.email;
+    try {
+      await db().query(
+        `UPDATE users SET role = $2, actif = $3, nom = $4, email = $5 WHERE id = $1`,
+        [id, role, actif, nom, email],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        return reply.code(409).send({ erreur: 'Un compte existe déjà avec cette adresse.' });
+      }
+      throw err;
+    }
+    // Un compte désactivé, dont le rôle ou l'adresse change, perd ses sessions : l'effet est immédiat.
+    if (!actif || role !== cible.role || changeEmail) await revoquerSessionsDuCompte(id);
+    if (changeEmail) {
+      await auditer(s.userId, 'courriel_modifie', email, {
+        ancienne: cible.email, role, actif, role_precedent: cible.role, actif_precedent: cible.actif,
+      });
+      avertirAncienneAdresse(cible.email, cible.nom);
+    } else {
+      await auditer(s.userId, 'compte_modifie', cible.email, {
+        role, actif, role_precedent: cible.role, actif_precedent: cible.actif,
+      });
+    }
     return { ok: true };
   });
 

@@ -100,3 +100,25 @@ export function messageTest(destinataire: { a: string; nom: string }): MessageCo
 
   return { a: destinataire.a, sujet: 'Test d’envoi des e-mails', texte, html };
 }
+
+/**
+ * Avis envoyé à l'ancienne adresse quand l'adresse de connexion change. La nouvelle adresse n'y figure pas :
+ * si le changement est frauduleux, l'avis ne doit pas en donner d'information utile.
+ */
+export function messageAdresseModifiee(destinataire: { a: string; nom: string }): MessageCourriel {
+  const nom = destinataire.nom.trim();
+  const texte = [
+    `Bonjour ${nom},`,
+    '',
+    'L’adresse e-mail de ton compte Pilotage des réseaux vient d’être modifiée.',
+    'Les liens de réinitialisation ne seront plus envoyés à cette adresse.',
+    '',
+    'Si tu n’es pas à l’origine de ce changement, préviens tout de suite le propriétaire du site.',
+  ].join('\n');
+
+  const html = enveloppeHtml('Adresse e-mail modifiée', `<h1 style="margin:0 0 16px;font-size:24px;font-weight:600;">Bonjour ${echapper(nom)},</h1>
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;">L’adresse e-mail de ton compte Pilotage des réseaux vient d’être modifiée. Les liens de réinitialisation ne seront plus envoyés à cette adresse.</p>
+<p style="margin:0;font-size:16px;line-height:1.6;">Si tu n’es pas à l’origine de ce changement, préviens tout de suite le propriétaire du site.</p>`);
+
+  return { a: destinataire.a, sujet: 'Ton adresse e-mail a été modifiée', texte, html };
+}

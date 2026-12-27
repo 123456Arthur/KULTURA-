@@ -271,4 +271,68 @@ describe.skipIf(!BASE_LOCALE)('Comptes, sessions et protections (base locale)', 
     const entrees = journal.json() as { action: string; cible: string | null }[];
     expect(entrees.some((e) => e.action === 'connexion_echec' && e.cible === ADMIN)).toBe(true);
   });
+
+  it('change sa propre adresse : mot de passe demandé, autres sessions fermées, nouvelle connexion possible', async () => {
+    const ancienne = `mail-moi-${SEL}@exemple.test`;
+    const nouvelle = `mail-moi2-${SEL}@exemple.test`;
+    await creerCompte(ancienne, 'editeur', MDP_NOUVEAU, false);
+    const jeton = await ouvrir(ancienne, MDP_NOUVEAU);
+    const envoyer = (payload: Record<string, unknown>) => app.inject({
+      method: 'POST', url: '/api/auth/courriel-changer', headers: entete(jeton), payload,
+    });
+
+    expect((await envoyer({ motDePasse: 'mauvais-mot-de-passe-1', nouveauCourriel: nouvelle })).statusCode).toBe(403);
+    expect((await envoyer({ motDePasse: MDP_NOUVEAU, nouveauCourriel: 'pas-une-adresse' })).statusCode).toBe(400);
+    expect((await envoyer({ motDePasse: MDP_NOUVEAU, nouveauCourriel: ancienne })).statusCode).toBe(400);
+    expect((await envoyer({ motDePasse: MDP_NOUVEAU, nouveauCourriel: ADMIN })).statusCode).toBe(409);
+
+    // L'adresse est normalisée (casse et espaces) avant enregistrement.
+    const ok = await envoyer({ motDePasse: MDP_NOUVEAU, nouveauCourriel: `  ${nouvelle.toUpperCase()} ` });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().email).toBe(nouvelle);
+    expect((await connecter(ancienne, MDP_NOUVEAU)).statusCode).toBe(401);
+    expect((await connecter(nouvelle, MDP_NOUVEAU)).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/me', headers: entete(jeton) })).statusCode).toBe(401);
+    const { rows } = await db().query(
+      `SELECT count(*)::int AS n FROM audit_logs WHERE action = 'courriel_modifie' AND cible = $1`,
+      [nouvelle],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  it('le propriétaire change l’adresse d’un autre compte sans toucher à son rôle ; un administrateur ne le peut pas', async () => {
+    const cible = `mail-cible-${SEL}@exemple.test`;
+    const nouvelle = `mail-cible2-${SEL}@exemple.test`;
+    const sansDroit = `mail-admin-${SEL}@exemple.test`;
+    await creerCompte(cible, 'lecteur', MDP_NOUVEAU, false);
+    await creerCompte(sansDroit, 'administrateur', MDP_NOUVEAU, false);
+    const id = await idDe(cible);
+    const proprietaire = await ouvrir(ADMIN, MDP_NOUVEAU);
+    const administrateur = await ouvrir(sansDroit, MDP_NOUVEAU);
+
+    const refus = await app.inject({
+      method: 'PATCH', url: `/api/comptes/${id}`, headers: entete(administrateur), payload: { email: nouvelle },
+    });
+    expect(refus.statusCode).toBe(403);
+
+    const reponse = await app.inject({
+      method: 'PATCH', url: `/api/comptes/${id}`, headers: entete(proprietaire), payload: { email: nouvelle },
+    });
+    expect(reponse.statusCode).toBe(200);
+    const { rows } = await db().query(`SELECT email, role FROM users WHERE id = $1`, [id]);
+    expect(rows[0].email).toBe(nouvelle);
+    expect(rows[0].role).toBe('lecteur');
+
+    const doublon = await app.inject({
+      method: 'PATCH', url: `/api/comptes/${id}`, headers: entete(proprietaire), payload: { email: sansDroit },
+    });
+    expect(doublon.statusCode).toBe(409);
+
+    // L'adresse du propriétaire ne se change pas ici : elle passe par « Mon compte », avec son mot de passe.
+    const propre = await app.inject({
+      method: 'PATCH', url: `/api/comptes/${await idDe(ADMIN)}`, headers: entete(proprietaire),
+      payload: { email: `autre-${SEL}@exemple.test` },
+    });
+    expect(propre.statusCode).toBe(400);
+  });
 });

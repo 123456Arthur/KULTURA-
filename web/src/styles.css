@@ -365,8 +365,14 @@ button svg, .bouton svg { width: 17px; height: 17px; }
 .ligne-entete .titre strong { font-size: 1.02rem; letter-spacing: -0.01em; }
 .ligne-entete .titre p { color: var(--discret); font-size: 0.82rem; margin-top: 3px; }
 .ligne-action { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-.envoi-courriels { display: grid; gap: 10px; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--bordure); }
-.envoi-courriels h3 { margin: 0; font-size: 1.02rem; }
+.envoi-courriels, .bloc-compte { display: grid; gap: 10px; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--bordure); }
+.envoi-courriels h3, .bloc-compte h3 { margin: 0; font-size: 1.02rem; }
+/* Changement d'adresse d'un compte, sous sa ligne dans la liste */
+.compte-adresse {
+  grid-column: 1 / -1; display: grid; gap: 12px; padding: 16px 18px; border-radius: 12px;
+  background: var(--fond); border: 1px solid var(--bordure);
+}
+.compte-adresse .ligne-action { justify-content: flex-end; }
 
 /* Export des publications */
 .export { display: grid; gap: 14px; margin-bottom: 22px; }
