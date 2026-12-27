@@ -15,6 +15,7 @@ const pub = (surcharge: Partial<PublicationExport>): PublicationExport => ({
   texte: 'Découvrez notre nouvelle exposition ! Partagez-la.',
   format: 'photo',
   statutCapture: 'capturee',
+  echeance: null,
   likes: 40,
   commentaires: 5,
   partages: 3,
@@ -33,7 +34,7 @@ const publications: PublicationExport[] = [
   pub({ id: 'b', publieeUtc: new Date('2026-12-09T16:30:00Z') }),
   pub({
     id: 'c', publieeUtc: new Date('2026-12-20T12:00:00Z'), likes: null, commentaires: null, partages: null,
-    taux: null, baseTaux: null, format: null, texte: null, statutCapture: 'planifiee', indisponibles: [], aPhoto: false, abonnesCapture: null,
+    taux: null, baseTaux: null, format: null, texte: null, statutCapture: 'capturee', indisponibles: ['likes', 'engagement_rate'], aPhoto: false, abonnesCapture: null,
   }),
 ];
 

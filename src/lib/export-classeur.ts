@@ -7,6 +7,7 @@ import {
   type DonneesExport, type PublicationExport, type SerieAbonnes,
 } from './export-donnees';
 import { graphiqueAbonnes, graphiqueEngagementHebdo, miniatureJpeg, versPng, type SemaineGraphique } from './export-graphiques';
+import { libelleManquant, texteIndisponibles } from './mesure';
 
 const JOUR = 86_400_000;
 /** Numéro de série Excel du 1er janvier 1970 (les dates Excel comptent à partir de 1900). */
@@ -447,6 +448,7 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   if (nPub === 0) {
     ecrire(wsPub, 6, 2, 'Aucune publication sur la période', { italique: true, couleur: COULEUR.discret });
   }
+  const maintenant = new Date();
   publications.forEach((p, i) => {
     const r = 6 + i;
     const fond = i % 2 === 1 ? COULEUR.zebre : undefined;
@@ -457,7 +459,8 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     const indice = p.taux !== null && agregatGlobal.taux !== null && agregatGlobal.taux > 0
       ? p.taux / agregatGlobal.taux
       : null;
-    const tauxAffiche: number | string = p.taux ?? INDISPONIBLE;
+    const etat = { statut: p.statutCapture, echeance: p.echeance, maintenant };
+    const tauxAffiche: number | string = p.taux ?? libelleManquant(etat);
 
     ecrire(wsPub, r, 1, i + 1, { ...s, horizontal: 'center', couleur: COULEUR.discret });
     ecrire(wsPub, r, 2, p.page, { ...s, gras: true });
@@ -470,22 +473,20 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ecrire(wsPub, r, 9, semaineIso(p.publieeUtc).libelle, { ...s, horizontal: 'center' });
     ecrire(wsPub, r, 10, p.format ?? A_COMPLETER, { ...s, couleur: p.format ? COULEUR.texte : COULEUR.discret });
     ecrire(wsPub, r, 11, texteUnLigne(p.texte) || A_COMPLETER, { ...s, couleur: p.texte ? COULEUR.texte : COULEUR.discret });
-    ecrire(wsPub, r, 12, p.likes ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
-    ecrire(wsPub, r, 13, p.commentaires ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
-    ecrire(wsPub, r, 14, p.partages ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
-    ecrire(wsPub, r, 15, p.vues ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
-    ecrire(wsPub, r, 16, p.portee ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 12, p.likes ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 13, p.commentaires ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 14, p.partages ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 15, p.vues ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 16, p.portee ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 17, tauxAffiche, { ...s, format: '0.00%', horizontal: 'right', gras: p.taux !== null });
-    ecrire(wsPub, r, 18, p.baseTaux ?? INDISPONIBLE, s);
+    ecrire(wsPub, r, 18, p.baseTaux ?? libelleManquant(etat), s);
     ecrire(wsPub, r, 19, {
       formula: `IF(ISNUMBER(Q${r}),Q${r}/AVERAGE($Q$6:$Q$${derniere}),"${INDISPONIBLE}")`,
       result: indice ?? INDISPONIBLE,
     }, { ...s, format: '0.00"×"', horizontal: 'right' });
-    ecrire(wsPub, r, 20, p.abonnesCapture ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsPub, r, 20, p.abonnesCapture ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 21, STATUT_CAPTURE[p.statutCapture] ?? p.statutCapture, s);
-    const indisponibles = p.indisponibles.length > 0
-      ? p.indisponibles.join(', ')
-      : EN_ATTENTE.has(p.statutCapture) ? 'En attente de mesure' : 'Aucune';
+    const indisponibles = texteIndisponibles(p.indisponibles, etat);
     ecrire(wsPub, r, 22, indisponibles, { ...s, couleur: p.indisponibles.length > 0 ? COULEUR.terreTexte : COULEUR.texte2 });
     ecrire(wsPub, r, 23, p.aPhoto ? 'Oui' : 'Aucune', { ...s, horizontal: 'center', couleur: p.aPhoto ? COULEUR.vertTexte : COULEUR.discret });
     const lienCellule = ecrire(wsPub, r, 24, p.lien ? { text: 'Ouvrir', hyperlink: p.lien, tooltip: p.lien } : A_COMPLETER, {

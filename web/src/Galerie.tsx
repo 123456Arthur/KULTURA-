@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, ImageOff, Play, X } from 'lucide-react';
-import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, tauxEng } from './api';
+import { A_COMPLETER, dateLocale, nombre, tauxEng } from './api';
+import { NON_FOURNIES_PAR_META, dateHeure, estEnAttente, libelleManquant, libelleMetrique, manquantesReelles } from './lib/mesure';
 import { palette, useDonnees } from './ui';
 import { AjoutPhoto, peutEditer } from './photos';
 
@@ -25,6 +26,7 @@ export type Publication = {
   engagement_rate: string | number | null;
   donnees_indisponibles?: string[] | null;
   capture_status?: string;
+  capture_due_at?: string | null;
   explication?: string;
 };
 
@@ -63,6 +65,9 @@ export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: numbe
           {rang !== undefined && <span className="pastille tendance">#{rang}</span>}
           <span className="pastille">{p.format ?? A_COMPLETER}</span>
           <Engagement valeur={p.engagement_rate} />
+          {p.engagement_rate == null && estEnAttente(p.capture_status) && (
+            <span className="pastille">{libelleManquant({ statut: p.capture_status, echeance: p.capture_due_at })}</span>
+          )}
         </div>
         <div className="date">{p.page_nom} · {dateLocale(p.published_at)}</div>
         <div className="legende">{p.caption ?? 'Publication sans texte'}</div>
@@ -83,14 +88,19 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
   const [version, setVersion] = useState(0);
   const aPhoto = p.a_photo || captee;
 
-  const chiffres: [string, number | null | undefined][] = [
-    ['J’aime', p.likes],
-    ['Commentaires', p.comments],
-    ['Partages', p.shares],
-    ['Portée', p.reach],
-    ['Vues', p.views],
+  const etat = { statut: p.capture_status, echeance: p.capture_due_at, maintenant: new Date() };
+  const enAttente = estEnAttente(p.capture_status);
+  const chiffres: [string, string, number | null | undefined][] = [
+    ['likes', 'J’aime', p.likes],
+    ['comments', 'Commentaires', p.comments],
+    ['shares', 'Partages', p.shares],
+    ['reach', 'Portée', p.reach],
+    ['views', 'Vues', p.views],
   ];
-  const indisponibles = p.donnees_indisponibles ?? [];
+  const indisponibles = manquantesReelles(p.donnees_indisponibles ?? [], {
+    likes: p.likes, comments: p.comments, shares: p.shares, views: p.views, reach: p.reach,
+    engagement_rate: p.engagement_rate,
+  });
 
   // Rattachée à <body> : sans cela, la fenêtre se centre dans la zone de contenu
   // (les ancêtres animés ou filtrés changent le repère du position: fixed).
@@ -124,23 +134,31 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
               <div className="discret">{dateLocale(p.published_at)}</div>
             </div>
             <p style={{ lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{p.caption ?? 'Publication sans texte.'}</p>
+            {enAttente && p.capture_due_at && (
+              <p className="discret">
+                Mesure prévue le {dateHeure(new Date(p.capture_due_at))}. Meta mesure chaque publication 36 h après sa parution.
+              </p>
+            )}
             <div className="stats-grille">
-              {chiffres.map(([libelle, valeur]) => (
-                <div className="stat" key={libelle}>
+              {chiffres.map(([cle, libelle, valeur]) => (
+                <div className="stat" key={cle}>
                   <div className="libelle">{libelle}</div>
-                  <div className={`valeur${valeur == null ? ' indisponible' : ''}`}>{valeur == null ? INDISPONIBLE : nombre(valeur)}</div>
+                  <div className={`valeur${valeur == null ? ' indisponible' : ''}`}>{valeur == null ? libelleManquant(etat) : nombre(valeur)}</div>
                 </div>
               ))}
               <div className="stat">
                 <div className="libelle">Engagement</div>
                 <div className={`valeur${p.engagement_rate == null ? ' indisponible' : ''}`}>
-                  {p.engagement_rate == null ? INDISPONIBLE : tauxEng(p.engagement_rate)}
+                  {p.engagement_rate == null ? libelleManquant(etat) : tauxEng(p.engagement_rate)}
                 </div>
               </div>
             </div>
             {p.explication && <p className="discret">{p.explication}</p>}
-            {indisponibles.length > 0 && (
-              <p className="discret">Métriques indisponibles : {indisponibles.join(', ')}</p>
+            {!enAttente && indisponibles.length > 0 && (
+              <p className="discret">
+                Non renseignées : {indisponibles.map(libelleMetrique).join(', ')}.
+                {indisponibles.some((c) => NON_FOURNIES_PAR_META.includes(c)) && ' Meta ne fournit pas toujours ces mesures.'}
+              </p>
             )}
             {moi.donnees && peutEditer(moi.donnees.role) && (
               <AjoutPhoto

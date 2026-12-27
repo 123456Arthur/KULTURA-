@@ -1,5 +1,8 @@
-// Connecteur Meta Graph API. Les métriques absentes restent null (« Donnée indisponible »).
+// Connecteur Meta Graph API. Les J’aime et commentaires absents restent null (« Donnée indisponible »).
+// Un partage absent d'une lecture réussie vaut 0 : voir compteursDepuisLecture.
 // La version de l'API et les noms de métriques sont configurables : Meta les modifie régulièrement.
+
+import { compteursDepuisLecture } from '../lib/compteurs';
 
 export interface MetriquesPost {
   likes: number | null;
@@ -93,22 +96,15 @@ export async function lireAbonnes(pageId: string, token: string): Promise<number
 }
 
 /**
- * Métriques d'une publication à l'échéance. Chaque champ absent devient null
- * et est listé dans donneesIndisponibles.
+ * Métriques d'une publication à l'échéance. J’aime et commentaires absents : null, listés dans
+ * donneesIndisponibles. Partages absents d'une lecture réussie : 0 (voir compteursDepuisLecture).
  */
 export async function lireMetriquesPost(postId: string, token: string, pageId: string): Promise<MetriquesPost> {
-  const donneesIndisponibles: string[] = [];
-
   const base = await graphGet(`/${postId}`, token, {
     fields: 'reactions.summary(true),comments.summary(true),shares',
   });
 
-  const likes = typeof base?.reactions?.summary?.total_count === 'number' ? base.reactions.summary.total_count : null;
-  const comments = typeof base?.comments?.summary?.total_count === 'number' ? base.comments.summary.total_count : null;
-  const shares = typeof base?.shares?.count === 'number' ? base.shares.count : null;
-  if (likes === null) donneesIndisponibles.push('likes');
-  if (comments === null) donneesIndisponibles.push('comments');
-  if (shares === null) donneesIndisponibles.push('shares');
+  const { likes, comments, shares, indisponibles: donneesIndisponibles } = compteursDepuisLecture(base);
 
   // Insights : métriques lues telles que renvoyées. Une métrique absente = indisponible.
   let views: number | null = null;

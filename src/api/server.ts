@@ -20,6 +20,7 @@ import { enregistrerComptes } from './comptes';
 import { auditer } from '../lib/audit';
 import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
 import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
+import { STATUT_CAPTURE_FR, libelleManquant, manquantesReelles, texteIndisponibles } from '../lib/mesure';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer } from '../lib/secrets';
 import { progressionAbonnes, statutObjectif } from '../lib/calculs';
@@ -277,7 +278,7 @@ app.get('/api/posts', async (req, reply) => {
   const ordre = tris[q.tri ?? 'date'] ?? tris.date;
   const limite = Math.min(2000, Math.max(1, Math.floor(Number(q.limite)) || 2000));
   const { rows } = await db().query(
-    `SELECT p.id, p.published_at, p.permalink, p.caption, p.format, p.capture_status,
+    `SELECT p.id, p.published_at, p.permalink, p.caption, p.format, p.capture_status, p.capture_due_at,
             CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
             pg.code AS page_code, pg.nom AS page_nom,
@@ -445,8 +446,8 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
             replace(to_char(round(m.engagement_rate * 100, 2), 'FM990.00'), '.', ',') AS "Taux d’engagement (%)",
             CASE m.denominateur_type WHEN 'portee' THEN 'portée' WHEN 'abonnes' THEN 'abonnés' END AS "Base du taux",
             m.followers_at_capture AS "Abonnés à la capture",
-            p.capture_status AS "Statut de capture",
-            array_to_string(m.donnees_indisponibles, ', ') AS "Métriques indisponibles"
+            p.capture_status AS statut_brut, p.capture_due_at AS echeance_brute, m.donnees_indisponibles AS cles_indisponibles,
+            p.capture_status AS "Statut de capture"
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
        LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
@@ -459,9 +460,33 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
   const nomFichier = `publications_${du ?? 'tout'}_${au ?? 'tout'}${page ? `_${page}` : ''}.csv`;
   reply.header('Content-Type', 'text/csv; charset=utf-8');
   reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);
+  const maintenant = new Date();
   return versCsv(
     COLONNES_PUBLICATIONS,
-    rows.map((r) => ({ ...r, 'Publiée (UTC)': new Date(r.published_at).toISOString() })),
+    rows.map((r) => {
+      const etat = { statut: r.statut_brut, echeance: r.echeance_brute ? new Date(r.echeance_brute) : null, maintenant };
+      const manquant = libelleManquant(etat);
+      return {
+        ...r,
+        'Publiée (UTC)': new Date(r.published_at).toISOString(),
+        'J’aime': r['J’aime'] ?? manquant,
+        'Commentaires': r['Commentaires'] ?? manquant,
+        'Partages': r['Partages'] ?? manquant,
+        'Vues': r['Vues'] ?? manquant,
+        'Portée': r['Portée'] ?? manquant,
+        'Taux d’engagement (%)': r['Taux d’engagement (%)'] ?? manquant,
+        'Base du taux': r['Base du taux'] ?? manquant,
+        'Abonnés à la capture': r['Abonnés à la capture'] ?? manquant,
+        'Statut de capture': STATUT_CAPTURE_FR[r.statut_brut] ?? r.statut_brut,
+        'Métriques indisponibles': texteIndisponibles(
+          manquantesReelles(r.cles_indisponibles ?? [], {
+            likes: r['J’aime'], comments: r['Commentaires'], shares: r['Partages'], views: r['Vues'],
+            reach: r['Portée'], engagement_rate: r['Taux d’engagement (%)'],
+          }),
+          etat,
+        ),
+      };
+    }),
   );
 });
 

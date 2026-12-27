@@ -1,6 +1,7 @@
 // Données de l'export Excel. Mêmes calculs que le tableau de bord (tableau-global.ts) et mêmes publications que le CSV.
 import { db } from './db';
 import { FUSEAU } from './exports';
+import { manquantesReelles } from './mesure';
 import { statutObjectif, type StatutPage } from './calculs';
 import { calculerTableauGlobal } from './tableau-global';
 
@@ -33,6 +34,8 @@ export type PublicationExport = {
   texte: string | null;
   format: string | null;
   statutCapture: string;
+  /** Mesure prévue : publication + 36 h. Sert à annoncer quand une publication récente sera mesurée. */
+  echeance: Date | null;
   likes: number | null;
   commentaires: number | null;
   partages: number | null;
@@ -158,7 +161,7 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
   // Même requête que le CSV des publications (mêmes bornes, même fuseau), avec les champs nécessaires au fichier.
   const { rows } = await db().query(
     `SELECT p.id, pg.nom AS page, pg.code AS code_page, p.published_at, p.permalink, p.caption,
-            p.format, p.capture_status, m.likes, m.comments, m.shares, m.views, m.reach,
+            p.format, p.capture_status, p.capture_due_at, m.likes, m.comments, m.shares, m.views, m.reach,
             m.engagement_rate, m.denominateur_type, m.followers_at_capture, m.donnees_indisponibles,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo
        FROM posts p
@@ -180,6 +183,7 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     texte: r.caption ?? null,
     format: r.format ?? null,
     statutCapture: r.capture_status,
+    echeance: r.capture_due_at ? new Date(r.capture_due_at) : null,
     likes: r.likes === null ? null : Number(r.likes),
     commentaires: r.comments === null ? null : Number(r.comments),
     partages: r.shares === null ? null : Number(r.shares),
@@ -188,7 +192,10 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     taux: r.engagement_rate === null ? null : Number(r.engagement_rate),
     baseTaux: r.denominateur_type === 'portee' ? 'portée' : r.denominateur_type === 'abonnes' ? 'abonnés' : null,
     abonnesCapture: r.followers_at_capture === null ? null : Number(r.followers_at_capture),
-    indisponibles: r.donnees_indisponibles ?? [],
+    indisponibles: manquantesReelles(r.donnees_indisponibles ?? [], {
+      likes: r.likes, comments: r.comments, shares: r.shares, views: r.views, reach: r.reach,
+      engagement_rate: r.engagement_rate,
+    }),
     aPhoto: Boolean(r.a_photo),
   }));
 

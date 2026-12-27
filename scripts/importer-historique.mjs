@@ -50,9 +50,12 @@ try {
   const pageId = pages[0].id;
 
   // Priorité aux données Windsor (plus complètes) ; Supermetrics complète la période antérieure.
+  // Pour les partages, une valeur absente chez Windsor est reprise de Supermetrics.
   const parPost = new Map();
   if (a.supermetrics) for (const l of lignesSupermetrics(a.supermetrics)) parPost.set(l.post_id, l);
-  if (a.windsor) for (const l of lignesWindsor(a.windsor)) parPost.set(l.post_id, l);
+  if (a.windsor) {
+    for (const l of lignesWindsor(a.windsor)) parPost.set(l.post_id, { ...l, p: l.p ?? parPost.get(l.post_id)?.p ?? null });
+  }
 
   let publications = 0;
   for (const l of parPost.values()) {
@@ -64,17 +67,18 @@ try {
        RETURNING id`,
       [l.post_id, pageId, l.publie, l.lien, l.texte || null, l.image, formatDe(l.type)],
     );
+    // Meta omet le champ des partages quand il n'y en a aucun : une valeur absente vaut 0 (voir src/lib/compteurs.ts).
+    const partages = l.p ?? 0;
     const indispo = ['reach', 'engagement_rate'];
     if (l.vues === null) indispo.unshift('views');
     if (l.impressions === null) indispo.push('impressions');
-    if (l.p === null) indispo.push('shares');
     await client.query(
       `INSERT INTO metric_snapshots (post_id, type_capture, likes, comments, shares, views, reach, impressions, engagement_rate, denominateur_type, donnees_indisponibles, is_final, captured_at)
        VALUES ($1, 'import', $2, $3, $4, $5, NULL, $6, NULL, NULL, $7, true, now())
        ON CONFLICT (post_id, type_capture) DO UPDATE SET likes = EXCLUDED.likes, comments = EXCLUDED.comments,
          shares = EXCLUDED.shares, views = EXCLUDED.views, impressions = EXCLUDED.impressions,
          donnees_indisponibles = EXCLUDED.donnees_indisponibles, captured_at = now()`,
-      [rows[0].id, l.j, l.c, l.p, l.vues, l.impressions, indispo],
+      [rows[0].id, l.j, l.c, partages, l.vues, l.impressions, indispo],
     );
     publications += 1;
   }
