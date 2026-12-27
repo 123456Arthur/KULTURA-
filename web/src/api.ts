@@ -50,10 +50,13 @@ export async function api<T>(chemin: string, options: RequestInit = {}): Promise
 
 async function envoyer<T>(chemin: string, options: RequestInit): Promise<T> {
   let res: Response;
+  // Le type JSON n'est annoncé qu'avec un corps. Un POST sans corps (ex. envoi de test) annoncé en JSON
+  // est refusé par le serveur comme « Requête invalide ».
+  const entetes: Record<string, string> = options.body !== undefined ? { 'Content-Type': 'application/json' } : {};
   try {
     res = await fetch(`/api${chemin}`, {
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: entetes,
       ...options,
     });
   } catch {

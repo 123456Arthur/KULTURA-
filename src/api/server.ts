@@ -17,6 +17,7 @@ import {
 } from './auth';
 import { enregistrerProtection, NOM_COOKIE_SESSION, poserCookieSession, retirerCookieSession } from './protection';
 import { enregistrerComptes } from './comptes';
+import { enregistrerReinitialisation } from './reinitialisation';
 import { auditer } from '../lib/audit';
 import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
 import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
@@ -612,6 +613,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 
 enregistrerExpert(app, exiger);
 enregistrerComptes(app, exiger);
+enregistrerReinitialisation(app);
 
 // Le site React (web/dist) est servi par la même application.
 const DOSSIER_SITE = fileURLToPath(new URL('../../web/dist/', import.meta.url));

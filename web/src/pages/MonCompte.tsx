@@ -1,6 +1,6 @@
 // Mon compte : changement de son propre mot de passe, et écran de changement obligatoire.
 // Le serveur refait toutes les vérifications ; ici on évite seulement les allers-retours inutiles.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Key, LogOut } from 'lucide-react';
 import { api, type SessionUtilisateur } from '../api';
 
@@ -10,7 +10,7 @@ export const ROLE_LIBELLE: Record<string, string> = {
   lecteur: 'Lecteur',
 };
 
-const REGLES = [
+export const REGLES = [
   'Au moins 12 caractères.',
   'Pas un mot courant comme azerty, motdepasse ou bienvenue.',
   'Pas uniquement des chiffres.',
@@ -116,6 +116,54 @@ export function MonCompte({ moi }: { moi: SessionUtilisateur }) {
       </p>
       <p className="sous-titre-carte">Changer ton mot de passe ferme la session sur tous les autres appareils.</p>
       <FormulaireMotDePasse />
+      {moi.proprietaire && <EnvoiCourriels />}
+    </div>
+  );
+}
+
+/** Propriétaire seulement : vérifie l'envoi des e-mails. Les valeurs SMTP restent dans Render, jamais ici. */
+function EnvoiCourriels() {
+  const [statut, setStatut] = useState<{ configure: boolean; manquantes: string[] } | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [succes, setSucces] = useState<string | null>(null);
+  const [enCours, setEnCours] = useState(false);
+
+  useEffect(() => {
+    api<{ configure: boolean; manquantes: string[] }>('/auth/courriel-statut')
+      .then(setStatut)
+      .catch((err: Error) => setErreur(err.message));
+  }, []);
+
+  async function tester() {
+    setEnCours(true);
+    setErreur(null);
+    setSucces(null);
+    try {
+      await api('/auth/courriel-test', { method: 'POST' });
+      setSucces('E-mail de test envoyé. Vérifie ta boîte de réception, et les indésirables si besoin.');
+    } catch (err) {
+      setErreur((err as Error).message);
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  return (
+    <div className="envoi-courriels">
+      <h3>Envoi des e-mails</h3>
+      {statut?.configure && <p className="ok">Configuré : les liens « Mot de passe oublié » peuvent partir.</p>}
+      {statut && !statut.configure && (
+        <p className="erreur">
+          Non configuré. Variables à renseigner dans Render : {statut.manquantes.join(', ')}. Tant que ce n’est pas fait, aucun lien ne part.
+        </p>
+      )}
+      {succes && <p className="ok" role="status">{succes}</p>}
+      {erreur && <p className="erreur" role="alert">{erreur}</p>}
+      <div className="ligne-action">
+        <button type="button" className="secondaire" disabled={!statut?.configure || enCours} onClick={tester}>
+          {enCours ? 'Envoi…' : 'Envoyer un e-mail de test'}
+        </button>
+      </div>
     </div>
   );
 }

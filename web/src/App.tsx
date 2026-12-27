@@ -3,6 +3,7 @@ import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
 import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
+import ReinitialiserMotDePasse from './pages/ReinitialiserMotDePasse';
 import Global from './pages/Global';
 import PagesListe from './pages/PagesListe';
 import PageDetail from './pages/PageDetail';
@@ -120,6 +121,7 @@ export default function App() {
   // Explication affichée sur la page de connexion (session expirée).
   const [raison, setRaison] = useState<string | null>(null);
   const [relance, setRelance] = useState(0);
+  const { pathname } = useLocation();
 
   useEffect(() => {
     let actif = true;
@@ -167,6 +169,8 @@ export default function App() {
     };
   }, [relance]);
 
+  // Lien reçu par e-mail : accessible sans session, même si une autre personne est connectée sur cet appareil.
+  if (pathname === '/reinitialiser') return <ReinitialiserMotDePasse />;
   if (session === undefined) {
     if (reveil) {
       return <EcranReveil echec={reveil.echec} onReessayer={() => { setReveil(null); setRelance((r) => r + 1); }} />;
