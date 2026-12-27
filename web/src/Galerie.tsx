@@ -1,7 +1,8 @@
 // Publications : carte photo en grand et fenêtre de détail (photo, chiffres, lien).
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, ImageOff, Play, X } from 'lucide-react';
+import { Eye, ExternalLink, Heart, ImageOff, MessageCircle, Play, Share2, X } from 'lucide-react';
+import './chiffres-publication.css';
 import { A_COMPLETER, dateLocale, nombre, tauxEng } from './api';
 import { NON_FOURNIES_PAR_META, dateHeure, estEnAttente, libelleManquant, libelleMetrique, manquantesReelles } from './lib/mesure';
 import { palette, useDonnees } from './ui';
@@ -54,6 +55,35 @@ function Engagement({ valeur }: { valeur: string | number | null }) {
   return valeur === null ? null : <span className="pastille engagement">{tauxEng(valeur)}</span>;
 }
 
+/** Chiffres principaux, visibles directement sur la carte (ordinateur et téléphone). Absent = tiret, jamais 0. */
+const CHIFFRES_CARTE: { cle: 'likes' | 'comments' | 'shares' | 'views'; libelle: string; icone: typeof Heart }[] = [
+  { cle: 'likes', libelle: 'J’aime', icone: Heart },
+  { cle: 'comments', libelle: 'Commentaires', icone: MessageCircle },
+  { cle: 'shares', libelle: 'Partages', icone: Share2 },
+  { cle: 'views', libelle: 'Vues', icone: Eye },
+];
+
+function MiniChiffres({ p }: { p: Publication }) {
+  return (
+    <div className="mini-chiffres" aria-label="Chiffres de la publication">
+      {CHIFFRES_CARTE.map(({ cle, libelle, icone: Icone }) => {
+        const valeur = p[cle];
+        const absent = valeur == null;
+        return (
+          <span
+            key={cle}
+            className={`mini-chiffre${absent ? ' indisponible' : ''}`}
+            title={absent ? `${libelle} : donnée indisponible` : `${libelle} : ${nombre(valeur)}`}
+          >
+            <Icone aria-hidden="true" />
+            <b>{absent ? '—' : nombre(valeur)}</b>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: number; onOuvrir: () => void }) {
   return (
     <button type="button" className="photo" onClick={onOuvrir} aria-label={`Ouvrir la publication de ${p.page_nom}`}>
@@ -71,6 +101,7 @@ export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: numbe
         </div>
         <div className="date">{p.page_nom} · {dateLocale(p.published_at)}</div>
         <div className="legende">{p.caption ?? 'Publication sans texte'}</div>
+        <MiniChiffres p={p} />
       </div>
     </button>
   );
@@ -133,7 +164,6 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
               <div className="eyebrow">{p.page_nom}</div>
               <div className="discret">{dateLocale(p.published_at)}</div>
             </div>
-            <p style={{ lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{p.caption ?? 'Publication sans texte.'}</p>
             {enAttente && p.capture_due_at && (
               <p className="discret">
                 Mesure prévue le {dateHeure(new Date(p.capture_due_at))}. Meta mesure chaque publication 36 h après sa parution.
@@ -153,6 +183,7 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
                 </div>
               </div>
             </div>
+            <p style={{ lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{p.caption ?? 'Publication sans texte.'}</p>
             {p.explication && <p className="discret">{p.explication}</p>}
             {!enAttente && indisponibles.length > 0 && (
               <p className="discret">

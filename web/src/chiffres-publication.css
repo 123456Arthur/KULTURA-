@@ -1,0 +1,35 @@
+/* Chiffres de chaque publication, visibles sur la carte (ordinateur et téléphone). */
+.mini-chiffres {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin-top: 8px;
+  color: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+.mini-chiffre {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.mini-chiffre svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.mini-chiffre b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Donnée absente : tiret atténué, jamais un 0 qui ressemblerait à une vraie mesure. */
+.mini-chiffre.indisponible b {
+  font-weight: 500;
+  opacity: 0.6;
+}
