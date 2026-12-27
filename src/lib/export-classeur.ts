@@ -276,17 +276,36 @@ type Style = {
   reduire?: boolean;
 };
 
+/** Libellés d'une valeur absente : petit texte gris, sur deux lignes si besoin, pour ne jamais déborder sur la cellule voisine. */
+const LIBELLES_ABSENTS = new Set([INDISPONIBLE, A_COMPLETER, 'En attente', 'En retard', 'Mesure non réalisée']);
+const estLibelleAbsent = (valeur: unknown): boolean =>
+  typeof valeur === 'string' &&
+  (LIBELLES_ABSENTS.has(valeur) || valeur.startsWith('Prévue le ') || valeur.startsWith('En attente de mesure'));
+
 function ecrire(ws: ExcelJS.Worksheet, ligne: number, colonne: number, valeur: ExcelJS.CellValue, style: Style = {}): ExcelJS.Cell {
   const cellule = ws.getCell(ligne, colonne);
   cellule.value = valeur;
+  // Pour une formule, c'est le résultat affiché qui compte.
+  const affiche: unknown = typeof valeur === 'object' && valeur !== null && 'formula' in valeur
+    ? (valeur as { result?: unknown }).result
+    : valeur;
+  const absent = estLibelleAbsent(affiche);
   cellule.font = {
     name: style.police ?? POLICE.corps,
-    size: style.taille ?? 10,
+    size: style.taille ?? (absent ? 9 : 10),
     bold: style.gras ?? false,
-    italic: style.italique ?? false,
-    color: { argb: style.couleur ?? COULEUR.texte },
+    italic: style.italique ?? absent,
+    color: { argb: absent ? COULEUR.discret : (style.couleur ?? COULEUR.texte) },
   };
-  cellule.alignment = { vertical: 'middle', horizontal: style.horizontal ?? 'left', wrapText: style.retour ?? false, shrinkToFit: style.reduire ?? false };
+  const horizontal = style.horizontal ?? 'left';
+  cellule.alignment = {
+    vertical: 'middle',
+    horizontal,
+    // Un petit retrait sur les côtés sépare les cellules voisines : les textes ne se touchent plus.
+    indent: horizontal === 'center' ? 0 : 1,
+    wrapText: style.retour ?? absent,
+    shrinkToFit: style.reduire ?? false,
+  };
   if (style.fond) cellule.fill = remplir(style.fond);
   if (style.format) cellule.numFmt = style.format;
   if (!style.pasDeBordure) cellule.border = { bottom: { style: 'thin', color: { argb: COULEUR.bordure } } };
@@ -391,8 +410,11 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   const wsNo = wb.addWorksheet('Notes', { ...STYLE_FEUILLE, properties: { tabColor: { argb: COULEUR.discret } } });
 
   // ------------------------------------------------------------ Publications
-  const colonnesPub = [6, 22, 12, 9, 9, 20, 12, 16, 11, 14, 60, 11, 13, 11, 11, 11, 14, 14, 14, 14, 20, 30, 12, 18];
+  // Largeurs pensées pour que « Donnée indisponible » tienne sur deux lignes sans déborder.
+  const colonnesPub = [6, 18, 12, 9, 9, 22, 11, 16, 11, 12, 62, 15, 15, 15, 15, 15, 16, 17, 15, 17, 22, 42, 11, 16];
   largeurs(wsPub, colonnesPub);
+  // « Heure (h) » sert aux calculs de la feuille « Jours et heures » : masquée pour la lisibilité, toujours présente.
+  wsPub.getColumn(5).hidden = true;
   miseEnPage(wsPub);
   titreFeuille(wsPub, 24, 'Publications : détail complet',
     `${pluriel(nPub, 'publication')} du ${du} au ${au}${periode.page ? ` · ${periode.page}` : ''} · heure de Madagascar · édité le ${libelleDate(genereLe)} à ${libelleHeure(genereLe)}`);
@@ -451,6 +473,7 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   const maintenant = new Date();
   publications.forEach((p, i) => {
     const r = 6 + i;
+    wsPub.getRow(r).height = 40; // jusqu'à trois lignes de texte, même hauteur pour toutes les publications
     const fond = i % 2 === 1 ? COULEUR.zebre : undefined;
     const s = { fond };
     const serie = serieDe(p.publieeUtc);
@@ -472,22 +495,24 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ecrire(wsPub, r, 8, libelleMoisDe(p.publieeUtc), s);
     ecrire(wsPub, r, 9, semaineIso(p.publieeUtc).libelle, { ...s, horizontal: 'center' });
     ecrire(wsPub, r, 10, p.format ?? A_COMPLETER, { ...s, couleur: p.format ? COULEUR.texte : COULEUR.discret });
-    ecrire(wsPub, r, 11, texteUnLigne(p.texte) || A_COMPLETER, { ...s, couleur: p.texte ? COULEUR.texte : COULEUR.discret });
+    ecrire(wsPub, r, 11, extrait(p.texte ?? '', 150) || A_COMPLETER, { ...s, retour: true, couleur: p.texte ? COULEUR.texte : COULEUR.discret });
     ecrire(wsPub, r, 12, p.likes ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 13, p.commentaires ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 14, p.partages ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 15, p.vues ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 16, p.portee ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
     ecrire(wsPub, r, 17, tauxAffiche, { ...s, format: '0.00%', horizontal: 'right', gras: p.taux !== null });
-    ecrire(wsPub, r, 18, p.baseTaux ?? libelleManquant(etat), s);
+    ecrire(wsPub, r, 18, p.baseTaux ?? libelleManquant(etat), { ...s, retour: true, horizontal: 'center' });
     ecrire(wsPub, r, 19, {
       formula: `IF(ISNUMBER(Q${r}),Q${r}/AVERAGE($Q$6:$Q$${derniere}),"${INDISPONIBLE}")`,
       result: indice ?? INDISPONIBLE,
     }, { ...s, format: '0.00"×"', horizontal: 'right' });
     ecrire(wsPub, r, 20, p.abonnesCapture ?? libelleManquant(etat), { ...s, format: '#,##0', horizontal: 'right' });
-    ecrire(wsPub, r, 21, STATUT_CAPTURE[p.statutCapture] ?? p.statutCapture, s);
+    ecrire(wsPub, r, 21, STATUT_CAPTURE[p.statutCapture] ?? p.statutCapture, { ...s, retour: true, horizontal: 'center' });
     const indisponibles = texteIndisponibles(p.indisponibles, etat);
-    ecrire(wsPub, r, 22, indisponibles, { ...s, couleur: p.indisponibles.length > 0 ? COULEUR.terreTexte : COULEUR.texte2 });
+    ecrire(wsPub, r, 22, indisponibles, {
+      ...s, retour: true, couleur: p.indisponibles.length > 0 ? COULEUR.terreTexte : COULEUR.texte2,
+    });
     ecrire(wsPub, r, 23, p.aPhoto ? 'Oui' : 'Aucune', { ...s, horizontal: 'center', couleur: p.aPhoto ? COULEUR.vertTexte : COULEUR.discret });
     const lienCellule = ecrire(wsPub, r, 24, p.lien ? { text: 'Ouvrir', hyperlink: p.lien, tooltip: p.lien } : A_COMPLETER, {
       ...s, couleur: p.lien ? COULEUR.vert : COULEUR.discret,
@@ -1076,7 +1101,8 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     const r = 26 + i;
     const pubs = publications.filter((p) => creneauDe(heureDe(p.publieeUtc)) === creneau);
     const agg = agreger(pubs);
-    ecrire(wsJh, r, 5, creneau.split(' (')[0], { gras: true, couleur: COULEUR.vertFonce });
+    // Le libellé reste exact (les formules s'en servent) ; il se réduit seulement pour tenir dans la colonne.
+    ecrire(wsJh, r, 5, creneau.split(' (')[0], { gras: true, couleur: COULEUR.vertFonce, reduire: true });
     ecrire(wsJh, r, 6, { formula: `COUNTIFS(${P.creneau},$E${r}&" (*")`, result: agg.n }, { format: '#,##0', horizontal: 'center' });
     ecrire(wsJh, r, 7, {
       formula: `IF(F${r}=0,"${TIRET}",IF(COUNTIFS(${P.creneau},$E${r}&" (*",${P.taux},">=0")=0,"${INDISPONIBLE}",AVERAGEIFS(${P.taux},${P.creneau},$E${r}&" (*",${P.taux},">=0")))`,
@@ -1162,6 +1188,7 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ecrire(wsAl, r, 1, serieDe(a.date), { fond, format: 'dd/mm/yyyy hh:mm', horizontal: 'center' });
     ecrire(wsAl, r, 2, TYPE_ALERTE[a.type] ?? a.type, { fond, gras: true, couleur: COULEUR.vertFonce });
     ecrire(wsAl, r, 3, a.page ?? 'Toutes les pages', { fond });
+    wsAl.getRow(r).height = Math.max(30, Math.ceil(a.message.length / 80) * 14 + 8); // le message entier reste visible
     ecrire(wsAl, r, 4, a.message, { fond, retour: true });
     ecrire(wsAl, r, 5, STATUT_ALERTE[a.statut] ?? a.statut, { fond: statutCouleur.fond, couleur: statutCouleur.texte, gras: true, horizontal: 'center' });
     ecrire(wsAl, r, 6, a.resolueLe ? serieDe(a.resolueLe) : TIRET, {
@@ -1191,12 +1218,13 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ['Ton et appel à l’action', 'Détectés automatiquement à partir du texte, par des règles simples : à vérifier. Le sujet est à compléter à la main.'],
     ['Semaines et mois', 'Semaines ISO (lundi au dimanche), notées AAAA-Snn. Mois notés AAAA · mois.'],
     ['Totaux et formules', 'Les totaux et indicateurs sont des formules Excel : ils se recalculent si une valeur change. Les totaux en haut de la feuille Publications s’adaptent aux filtres.'],
+    ['Colonne masquée', 'La colonne « Heure (h) » de la feuille Publications est masquée : elle alimente la feuille « Jours et heures ». Pour l’afficher, clic droit sur l’en-tête de la colonne E, puis Afficher.'],
     ['Confidentialité', 'Les responsables des pages ne figurent pas dans ce fichier.'],
     ['Généré le', `${libelleDate(genereLe)} à ${libelleHeure(genereLe)} (heure de Madagascar).`],
   ];
   notes.forEach(([sujet, detail], i) => {
     const r = 4 + i;
-    wsNo.getRow(r).height = 34;
+    wsNo.getRow(r).height = Math.max(34, Math.ceil(detail.length / 110) * 14 + 8);
     ecrire(wsNo, r, 1, sujet, { gras: true, couleur: COULEUR.vertFonce, fond: i % 2 === 1 ? COULEUR.zebre : undefined });
     ecrire(wsNo, r, 2, detail, { retour: true, fond: i % 2 === 1 ? COULEUR.zebre : undefined });
   });

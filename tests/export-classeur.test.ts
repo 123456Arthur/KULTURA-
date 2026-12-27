@@ -93,6 +93,19 @@ describe('classeur Excel de l’export', () => {
     expect(ws?.getCell('L7').value).toBe(40);
   });
 
+  it('reste lisible : libellés absents en petit texte sur deux lignes, hauteur fixe, colonne technique masquée', async () => {
+    const wb = await relire(await construireClasseurPilotage(donnees));
+    const ws = wb.getWorksheet('Publications');
+    const absente = ws?.getCell('L8');
+    expect(absente?.font?.size).toBe(9);
+    expect(absente?.font?.italic).toBe(true);
+    expect(absente?.alignment?.wrapText).toBe(true);
+    expect(ws?.getRow(8).height).toBe(40);
+    // « Heure (h) » reste dans le fichier (les formules de « Jours et heures » la lisent), mais elle est masquée
+    expect(ws?.getColumn(5).hidden).toBe(true);
+    expect(ws?.getCell('E7').value).toBeDefined();
+  });
+
   it('écrit des formules Excel avec leur valeur déjà calculée', async () => {
     const wb = await relire(await construireClasseurPilotage(donnees));
     const tb = wb.getWorksheet('Tableau de bord');
