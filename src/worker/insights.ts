@@ -12,6 +12,8 @@ import { lireInsightsPost, type InsightsLus } from './meta';
 export const LIMITE_REPRISE_PAR_PASSE = Math.max(1, Math.floor(Number(process.env.REPRISE_INSIGHTS_PAR_PASSE) || 150));
 /** Après ce nombre de lectures sans résultat complet, une publication n'est plus relue à chaque passe. */
 export const TENTATIVES_MAX_INSIGHTS = 3;
+/** Pause entre deux publications : évite les salves d'appels qui déclenchent les limites de Meta. */
+const DELAI_ENTRE_APPELS_MS = 250;
 
 export interface LigneIncomplete {
   likes: number | null;
@@ -112,6 +114,8 @@ export async function reprendreInsightsManquants(
   for (const ligne of rows) {
     const lu = await lire(ligne.post_meta_id, dechiffrer(ligne.token_chiffre));
     if (lu.transitoire) {
+      // Motif déjà nettoyé (jamais de jeton). Les publications restantes seront relues à la passe suivante.
+      console.warn(JSON.stringify({ etape: 'insights', transitoire: true, motif: lu.erreurs[0]?.motif ?? null, examinees }));
       interrompue = true;
       break;
     }
@@ -127,6 +131,7 @@ export async function reprendreInsightsManquants(
         maj.donneesIndisponibles, JSON.stringify(maj.raw)],
     );
     if (maj.complete) completees++;
+    await new Promise((resolve) => setTimeout(resolve, DELAI_ENTRE_APPELS_MS));
   }
   return { examinees, completees, interrompue_par_meta: interrompue };
 }
