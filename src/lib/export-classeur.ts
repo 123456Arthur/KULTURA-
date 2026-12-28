@@ -366,7 +366,7 @@ const STYLE_FEUILLE = { views: [{ showGridLines: false }] };
 // ---------------------------------------------------------------- Classeur
 
 export async function construireClasseurPilotage(donnees: DonneesExport): Promise<Buffer> {
-  const { periode, genereLe, pages, publications, abonnes, alertes, miniatures, profil } = donnees;
+  const { periode, genereLe, pages, publications, releves = [], abonnes, alertes, miniatures, profil } = donnees;
   const { debut, fin } = bornesPeriode(periode);
   const du = formatIso(periode.du);
   const au = formatIso(periode.au);
@@ -400,6 +400,10 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   const wsPub = wb.addWorksheet('Publications', {
     views: [{ state: 'frozen', xSplit: 2, ySplit: 5, topLeftCell: 'C6', activeCell: 'C6', showGridLines: false }],
     properties: { tabColor: { argb: COULEUR.or } },
+  });
+  const wsEv = wb.addWorksheet('Évolution', {
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 5, topLeftCell: 'B6', activeCell: 'B6', showGridLines: false }],
+    properties: { tabColor: { argb: COULEUR.vert } },
   });
   const wsCl = wb.addWorksheet('Classement', { ...STYLE_FEUILLE, properties: { tabColor: { argb: COULEUR.terre } } });
   const wsSe = wb.addWorksheet('Semaines', { ...STYLE_FEUILLE, properties: { tabColor: { argb: COULEUR.vertClair } } });
@@ -540,6 +544,47 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
       }],
     });
   }
+
+  // ------------------------------------------------------------ Évolution
+  // Une ligne par relevé : la suite des mesures de chaque publication, à son âge réel.
+  // Classement et comparaisons restent sur la mesure à 36 h, pour comparer des publications au même âge.
+  const colonnesEv = [18, 17, 17, 11, 24, 13, 14, 13, 18, 18, 19, 19];
+  const nReleves = releves.length;
+  const derniereEv = Math.max(6, 5 + nReleves);
+  largeurs(wsEv, colonnesEv);
+  miseEnPage(wsEv);
+  titreFeuille(wsEv, colonnesEv.length, 'Évolution : chaque relevé',
+    `${pluriel(nReleves, 'relevé')} sur ${pluriel(nPub, 'publication')} du ${du} au ${au}${periode.page ? ` · ${periode.page}` : ''} · heure de Madagascar · édité le ${libelleDate(genereLe)} à ${libelleHeure(genereLe)}`);
+  entetes(wsEv, 5, [
+    'Page', 'Publiée le', 'Relevé le', 'Âge (jours)', 'Origine du relevé', 'J’aime', 'Commentaires', 'Partages',
+    'Vues', 'Portée', 'Abonnés au relevé', 'Taux d’engagement (abonnés)',
+  ], 42);
+  if (nReleves === 0) {
+    ecrire(wsEv, 6, 1, 'Aucun relevé sur la période', { italique: true, couleur: COULEUR.discret });
+  }
+  const libellesOrigine: Record<string, string> = {
+    capture_36h: 'Capture à 36 h',
+    import: 'Import historique',
+    actualisation: 'Actualisation automatique',
+    manuelle: 'Actualisation manuelle',
+  };
+  releves.forEach((v, i) => {
+    const r = 6 + i;
+    const s = { fond: i % 2 === 1 ? COULEUR.zebre : undefined };
+    ecrire(wsEv, r, 1, v.page, s);
+    ecrire(wsEv, r, 2, serieDe(v.publieeUtc), { ...s, format: 'dd/mm/yyyy hh:mm', horizontal: 'center' });
+    ecrire(wsEv, r, 3, serieDe(v.mesureUtc), { ...s, format: 'dd/mm/yyyy hh:mm', horizontal: 'center' });
+    ecrire(wsEv, r, 4, v.ageJours ?? INDISPONIBLE, { ...s, format: '0.0', horizontal: 'right' });
+    ecrire(wsEv, r, 5, libellesOrigine[v.origine] ?? v.origine, s);
+    ecrire(wsEv, r, 6, v.likes ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 7, v.commentaires ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 8, v.partages ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 9, v.vues ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 10, v.portee ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 11, v.abonnesCapture ?? INDISPONIBLE, { ...s, format: '#,##0', horizontal: 'right' });
+    ecrire(wsEv, r, 12, v.taux ?? INDISPONIBLE, { ...s, format: '0.00%', horizontal: 'right' });
+  });
+  wsEv.autoFilter = { from: { row: 5, column: 1 }, to: { row: derniereEv, column: colonnesEv.length } };
 
   // ------------------------------------------------------------ Tableau de bord
   const colonnesTb = [2, 11, ...Array.from({ length: 12 }, () => 18)];

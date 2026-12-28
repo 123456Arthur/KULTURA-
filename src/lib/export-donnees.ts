@@ -48,6 +48,24 @@ export type PublicationExport = {
   aPhoto: boolean;
 };
 
+/** Un relevé : une mesure d’une publication à un instant donné (capture à 36 h, import ou actualisation). */
+export type ReleveExport = {
+  publicationId: string;
+  page: string;
+  publieeUtc: Date;
+  mesureUtc: Date;
+  /** Âge de la publication au moment du relevé, en jours. */
+  ageJours: number | null;
+  origine: string;
+  likes: number | null;
+  commentaires: number | null;
+  partages: number | null;
+  vues: number | null;
+  portee: number | null;
+  abonnesCapture: number | null;
+  taux: number | null;
+};
+
 export type PageExport = {
   code: string;
   nom: string;
@@ -83,6 +101,8 @@ export type DonneesExport = {
   genereLe: Date;
   pages: PageExport[];
   publications: PublicationExport[];
+  /** Tous les relevés des publications de la période (feuille « Évolution »). */
+  releves?: ReleveExport[];
   abonnes: SerieAbonnes[];
   alertes: AlerteExport[];
   miniatures: Map<string, Miniature>;
@@ -199,6 +219,35 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     aPhoto: Boolean(r.a_photo),
   }));
 
+  // Chaque relevé (capture, import, actualisation) : la feuille « Évolution » montre leur suite dans le temps.
+  const { rows: lignesReleves } = await db().query(
+    `SELECT mp.post_id, pg.nom AS page, p.published_at, mp.mesure_le, mp.age_heures, mp.origine,
+            mp.likes, mp.comments, mp.shares, mp.views, mp.reach, mp.followers_at_capture, mp.engagement_rate
+       FROM mesures_publication mp
+       JOIN posts p ON p.id = mp.post_id
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+      WHERE ($1::date IS NULL OR p.published_at >= ($1::date)::timestamp AT TIME ZONE $4)
+        AND ($2::date IS NULL OR p.published_at < (($2::date) + 1)::timestamp AT TIME ZONE $4)
+        AND ($3::text IS NULL OR pg.code = $3)
+      ORDER BY p.published_at ASC, mp.mesure_le ASC`,
+    [periode.du, periode.au, filtrePage, FUSEAU],
+  );
+  const releves: ReleveExport[] = lignesReleves.map((r) => ({
+    publicationId: String(r.post_id),
+    page: r.page,
+    publieeUtc: new Date(r.published_at),
+    mesureUtc: new Date(r.mesure_le),
+    ageJours: r.age_heures === null ? null : Number(r.age_heures) / 24,
+    origine: r.origine,
+    likes: r.likes === null ? null : Number(r.likes),
+    commentaires: r.comments === null ? null : Number(r.comments),
+    partages: r.shares === null ? null : Number(r.shares),
+    vues: r.views === null ? null : Number(r.views),
+    portee: r.reach === null ? null : Number(r.reach),
+    abonnesCapture: r.followers_at_capture === null ? null : Number(r.followers_at_capture),
+    taux: r.engagement_rate === null ? null : Number(r.engagement_rate),
+  }));
+
   const relevesAbonnes = (await db().query(
     `SELECT pg.code, pg.nom, s.captured_at, s.followers
        FROM page_follower_snapshots s
@@ -255,5 +304,5 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     if (ligne) profil = { mime: ligne.mime, contenu: ligne.contenu as Buffer };
   }
 
-  return { periode, genereLe, pages, publications, abonnes, alertes, miniatures, profil };
+  return { periode, genereLe, pages, publications, releves, abonnes, alertes, miniatures, profil };
 }

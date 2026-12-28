@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import {
-  aujourdhuiMadagascar, bornesPeriode, classerPublications, type DonneesExport, type PublicationExport,
+  aujourdhuiMadagascar, bornesPeriode, classerPublications, type DonneesExport, type PublicationExport, type ReleveExport,
 } from '../src/lib/export-donnees';
 import { construireClasseurPilotage, creneauDe, semaineIso, versTamponExcel } from '../src/lib/export-classeur';
 import { versPng } from '../src/lib/export-graphiques';
@@ -77,11 +77,38 @@ function valeurFormule(cellule: ExcelJS.Cell): { formule: string; resultat: unkn
 }
 
 describe('classeur Excel de l’export', () => {
-  it('contient les neuf feuilles, dans l’ordre', async () => {
+  it('contient les dix feuilles, dans l’ordre', async () => {
     const wb = await relire(await construireClasseurPilotage(donnees));
     expect(wb.worksheets.map((ws) => ws.name)).toEqual([
-      'Tableau de bord', 'Publications', 'Classement', 'Semaines', 'Mois', 'Jours et heures', 'Abonnés', 'Alertes', 'Notes',
+      'Tableau de bord', 'Publications', 'Évolution', 'Classement', 'Semaines', 'Mois', 'Jours et heures', 'Abonnés', 'Alertes', 'Notes',
     ]);
+  });
+
+  it('ajoute la feuille Évolution : un relevé par ligne, « Donnée indisponible » quand Meta ne fournit pas la valeur', async () => {
+    const releves: ReleveExport[] = [
+      {
+        publicationId: '00000000-0000-0000-0000-000000000001', page: 'Natiora Kely',
+        publieeUtc: new Date('2026-12-09T16:30:00Z'), mesureUtc: new Date('2026-12-11T04:30:00Z'), ageJours: 1.5,
+        origine: 'capture_36h', likes: 40, commentaires: 5, partages: 3, vues: null, portee: null,
+        abonnesCapture: 1500, taux: 0.0263,
+      },
+      {
+        publicationId: '00000000-0000-0000-0000-000000000001', page: 'Natiora Kely',
+        publieeUtc: new Date('2026-12-09T16:30:00Z'), mesureUtc: new Date('2026-12-15T16:30:00Z'), ageJours: 6,
+        origine: 'actualisation', likes: null, commentaires: null, partages: null, vues: null, portee: null,
+        abonnesCapture: 1500, taux: null,
+      },
+    ];
+    const wb = await relire(await construireClasseurPilotage({ ...donnees, releves }));
+    const ws = wb.getWorksheet('Évolution');
+    expect(ws?.getCell('A6').value).toBe('Natiora Kely');
+    expect(ws?.getCell('D6').value).toBe(1.5);
+    expect(ws?.getCell('E6').value).toBe('Capture à 36 h');
+    expect(ws?.getCell('F6').value).toBe(40);
+    expect(ws?.getCell('L6').value).toBeCloseTo(0.0263, 4);
+    expect(ws?.getCell('E7').value).toBe('Actualisation automatique');
+    expect(ws?.getCell('F7').value).toBe('Donnée indisponible');
+    expect(ws?.getCell('L7').value).toBe('Donnée indisponible');
   });
 
   it('affiche « Donnée indisponible » pour une mesure absente, jamais 0', async () => {
@@ -160,7 +187,7 @@ describe('classeur Excel de l’export', () => {
   it('reste valide sans aucune publication', async () => {
     const vide: DonneesExport = { ...donnees, publications: [], pages: [], abonnes: [], alertes: [] };
     const wb = await relire(await construireClasseurPilotage(vide));
-    expect(wb.worksheets.length).toBe(9);
+    expect(wb.worksheets.length).toBe(10);
     expect(wb.getWorksheet('Alertes')?.getCell('A5').value).toBe('Aucune alerte sur la période.');
   });
 });
