@@ -163,7 +163,7 @@ export default function PageDetail({ role }: { role: string }) {
         )}
       </section>
 
-      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} />}
+      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} onActualisee={() => posts.recharger()} />}
     </>
   );
 }

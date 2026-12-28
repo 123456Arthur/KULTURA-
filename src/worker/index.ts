@@ -10,6 +10,7 @@ import {
   delaiRetry,
 } from '../lib/capture';
 import { tauxEngagement } from '../lib/calculs';
+import { enregistrerMesure } from '../lib/mesures';
 import { listerPublications, listerPublicationsDepuis, lireMetriquesPost, lireAbonnes, MetaApiError } from './meta';
 
 const INTERVALLE_DETECTION_MS = 15 * 60 * 1000;
@@ -167,7 +168,7 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
   const rattrapage = job.payload?.rattrapage === true;
   const typeCapture = rattrapage ? 'import' : 'J+36h';
   const { rows } = await db().query(
-    `SELECT p.id, p.post_id, p.capture_due_at, p.page_id, pg.facebook_page_id, pg.token_chiffre, pg.code
+    `SELECT p.id, p.post_id, p.capture_due_at, p.published_at, p.page_id, pg.facebook_page_id, pg.token_chiffre, pg.code
        FROM posts p JOIN pages pg ON pg.id = p.page_id
       WHERE p.id = $1`,
     [job.payload.postUuid],
@@ -210,6 +211,12 @@ async function executerCapture(job: { id: string; payload: any; tentatives: numb
       [post.id, m.likes, m.comments, m.shares, m.views, m.reach, m.followersAtCapture,
        eng.engagementRate, eng.denominateurType, m.donneesIndisponibles, JSON.stringify(m.raw), typeCapture],
     );
+    // Historique : la mesure à 36 h (ou l’import) entre aussi dans l’évolution de la publication.
+    await enregistrerMesure({ id: post.id, publieLe: new Date(post.published_at) }, {
+      likes: m.likes, comments: m.comments, shares: m.shares, views: m.views, reach: m.reach,
+      followersAtCapture: m.followersAtCapture, engagementRate: eng.engagementRate,
+      denominateurType: eng.denominateurType, donneesIndisponibles: m.donneesIndisponibles,
+    }, rattrapage ? 'import' : 'capture_36h', new Date());
     await db().query(
       `UPDATE posts SET capture_status = $2, captured_at = now() WHERE id = $1`,
       [post.id, enRetard ? 'capturee_en_retard' : 'capturee'],

@@ -2,6 +2,7 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, RefreshCw } from 'lucide-react';
 import { A_COMPLETER, tauxEng } from './api';
 import { dateHeure } from './lib/mesure';
+import { libelleAge } from './lib/age';
 import { useDonnees } from './ui';
 import './analyse-publication.css';
 
@@ -23,6 +24,7 @@ export type ReponseAnalyse = {
     facteurs: Facteur[];
     reference: { tauxMedian: number | null; nombre: number };
   };
+  comparaison?: { age_heures: number | null; tolerance_heures: number | null };
 };
 
 const LIBELLE_VERDICT: Record<Verdict, string> = {
@@ -57,7 +59,10 @@ function texteComparaison(r: ReponseAnalyse): string {
     return `Comparaison de la page : ${A_COMPLETER}. Il faut davantage de publications mesurées sur la même base.`;
   }
   const base = publication.base === 'portee' ? 'la portée' : 'les abonnés';
-  return `Comparée à ${analyse.reference.nombre} autres publications de la page, mesurées sur ${base}. Médiane de la page : ${tauxEng(analyse.reference.tauxMedian)}.`;
+  const age = r.comparaison?.age_heures;
+  // Comparaison au même âge : la publication et ses pairs sont lus à la même distance de leur publication.
+  const quand = age === null || age === undefined ? '' : ` au même âge (environ ${libelleAge(age)})`;
+  return `Comparée à ${analyse.reference.nombre} autres publications de la page${quand}, mesurées sur ${base}. Médiane de la page : ${tauxEng(analyse.reference.tauxMedian)}.`;
 }
 
 export function AnalysePublication({ id }: { id: string }) {

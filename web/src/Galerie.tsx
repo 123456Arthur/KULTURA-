@@ -8,6 +8,7 @@ import { NON_FOURNIES_PAR_META, dateHeure, estEnAttente, libelleManquant, libell
 import { palette, useDonnees } from './ui';
 import { AjoutPhoto, peutEditer } from './photos';
 import { AnalysePublication } from './AnalysePublication';
+import { EvolutionPublication } from './Evolution';
 
 export type Publication = {
   id: string;
@@ -108,7 +109,16 @@ export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: numbe
   );
 }
 
-export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; fermer: () => void; onAjoutee?: () => void }) {
+export function FenetrePublication({ p: publicationOuverte, fermer, onAjoutee, onActualisee }: {
+  p: Publication;
+  fermer: () => void;
+  onAjoutee?: () => void;
+  onActualisee?: () => void;
+}) {
+  // Les chiffres suivent les actualisations faites dans cette fenêtre, sans attendre le rechargement de la liste.
+  const [p, setP] = useState<Publication>(publicationOuverte);
+  useEffect(() => setP(publicationOuverte), [publicationOuverte]);
+  const [versionAnalyse, setVersionAnalyse] = useState(0);
   useEffect(() => {
     const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') fermer(); };
     window.addEventListener('keydown', touche);
@@ -167,7 +177,7 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
             </div>
             {enAttente && p.capture_due_at && (
               <p className="discret">
-                Mesure prévue le {dateHeure(new Date(p.capture_due_at))}. Meta mesure chaque publication 36 h après sa parution.
+                Mesure prévue le {dateHeure(new Date(p.capture_due_at))}. Elle est mesurée à 36 h, puis actualisée automatiquement.
               </p>
             )}
             <div className="stats-grille">
@@ -186,7 +196,25 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
             </div>
             <p style={{ lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{p.caption ?? 'Publication sans texte.'}</p>
             {p.explication && <p className="discret">{p.explication}</p>}
-            <AnalysePublication id={p.id} />
+            <AnalysePublication key={versionAnalyse} id={p.id} />
+            <EvolutionPublication
+              id={p.id}
+              peutActualiser={Boolean(moi.donnees && peutEditer(moi.donnees.role))}
+              onActualisee={(m) => {
+                setP((c) => ({
+                  ...c,
+                  likes: m.likes,
+                  comments: m.comments,
+                  shares: m.shares,
+                  views: m.views,
+                  reach: m.reach,
+                  engagement_rate: m.engagement_rate,
+                  donnees_indisponibles: m.donnees_indisponibles,
+                }));
+                setVersionAnalyse((v) => v + 1);
+                onActualisee?.();
+              }}
+            />
             {!enAttente && indisponibles.length > 0 && (
               <p className="discret">
                 Non renseignées : {indisponibles.map(libelleMetrique).join(', ')}.

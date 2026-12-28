@@ -23,15 +23,24 @@ import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
 import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
 import { STATUT_CAPTURE_FR, libelleManquant, manquantesReelles, texteIndisponibles } from '../lib/mesure';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
-import { chiffrer } from '../lib/secrets';
-import { progressionAbonnes, statutObjectif } from '../lib/calculs';
+import { chiffrer, dechiffrer } from '../lib/secrets';
+import { progressionAbonnes, statutObjectif, tauxEngagement } from '../lib/calculs';
 import { calculerTableauGlobal } from '../lib/tableau-global';
 import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
 import { construireClasseurPilotage } from '../lib/export-classeur';
 import { creerCacheExport } from '../lib/export-cache';
 import { enregistrerExpert } from './expert';
 import { synchroniserAlertes } from '../lib/alertes';
-import { analyserPublication, construireReference } from '../lib/pourquoi-percee';
+import { analyserPublication, construireReference, type LignePourReference } from '../lib/pourquoi-percee';
+import {
+  ageEnHeures,
+  intervalleActualisationHeures,
+  mesureAAge,
+  prochaineMesureLe,
+  toleranceAgeHeures,
+} from '../lib/actualisation';
+import { enregistrerMesure } from '../lib/mesures';
+import { lireMetriquesPost, MetaApiError, type MetriquesPost } from '../worker/meta';
 import {
   construireSauvegarde,
   ErreurRestauration,
@@ -284,10 +293,16 @@ app.get('/api/posts', async (req, reply) => {
             CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
             pg.code AS page_code, pg.nom AS page_nom,
+            m.mesure_le AS derniere_mesure_le,
             m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type, m.donnees_indisponibles
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+       LEFT JOIN LATERAL (
+         SELECT mp.* FROM mesures_publication mp
+          WHERE mp.post_id = p.id
+          ORDER BY mp.mesure_le DESC
+          LIMIT 1
+       ) m ON true
       WHERE ($1::text IS NULL OR pg.code = $1)
         AND ($2::timestamptz IS NULL OR p.published_at >= $2)
         AND ($3::timestamptz IS NULL OR p.published_at < $3)
@@ -343,33 +358,53 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
   const { id } = req.params as { id: string };
   if (!UUID.test(id)) return introuvable(reply);
 
+  // Mesure la plus récente de la publication analysée.
   const cible = (await db().query(
     `SELECT p.id, p.published_at, p.format, p.caption, pg.code AS page_code,
-            m.likes, m.comments, m.shares, m.views, m.reach, m.donnees_indisponibles,
-            m.captured_at AS mesure_le, m.denominateur_type AS base, m.engagement_rate::float8 AS taux
+            mp.likes, mp.comments, mp.shares, mp.views, mp.reach, mp.donnees_indisponibles,
+            mp.mesure_le, mp.age_heures::float8 AS age_heures, mp.denominateur_type AS base,
+            mp.engagement_rate::float8 AS taux
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
        LEFT JOIN LATERAL (
-         SELECT ms.* FROM metric_snapshots ms
-          WHERE ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
-          ORDER BY (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC
+         SELECT m.* FROM mesures_publication m
+          WHERE m.post_id = p.id
+          ORDER BY m.mesure_le DESC
           LIMIT 1
-       ) m ON true
+       ) mp ON true
       WHERE p.id = $1`,
     [id])).rows[0];
   if (!cible) return introuvable(reply);
 
-  // Une mesure par publication de référence, sur la même base que la publication analysée (jamais de mélange).
-  const references = (await db().query(
-    `SELECT DISTINCT ON (p.id) p.published_at, p.format, ms.engagement_rate::float8 AS taux
+  // Comparaison « au même âge » : pour chaque autre publication de la page, sa mesure la plus proche de l’âge de la
+  // publication analysée, sur la même base (portée ou abonnés). Jamais de mélange de bases.
+  const mesuresAutres = (await db().query(
+    `SELECT p.id AS publication_id, p.published_at, p.format,
+            m.age_heures::float8 AS age_heures, m.engagement_rate::float8 AS taux
        FROM posts p
-       JOIN metric_snapshots ms ON ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
+       JOIN mesures_publication m ON m.post_id = p.id
       WHERE p.page_id = (SELECT page_id FROM posts WHERE id = $1)
         AND p.id <> $1
-        AND ms.engagement_rate IS NOT NULL
-        AND ms.denominateur_type = $2
-      ORDER BY p.id, (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC`,
+        AND m.engagement_rate IS NOT NULL
+        AND m.denominateur_type = $2`,
     [id, cible.base])).rows;
+
+  const ageCible = cible.age_heures === null ? null : Number(cible.age_heures);
+  type PublicationComparable = { publieLe: Date; format: string | null; mesures: { ageHeures: number; taux: number }[] };
+  const parPublication = new Map<string, PublicationComparable>();
+  for (const r of mesuresAutres) {
+    const entree: PublicationComparable =
+      parPublication.get(r.publication_id) ?? { publieLe: new Date(r.published_at), format: r.format, mesures: [] };
+    entree.mesures.push({ ageHeures: Number(r.age_heures), taux: Number(r.taux) });
+    parPublication.set(r.publication_id, entree);
+  }
+  const references: LignePourReference[] = [];
+  if (ageCible !== null) {
+    for (const entree of parPublication.values()) {
+      const proche = mesureAAge(entree.mesures, ageCible);
+      if (proche) references.push({ publieLe: entree.publieLe, format: entree.format, taux: proche.taux });
+    }
+  }
 
   const analyse = analyserPublication(
     {
@@ -381,7 +416,7 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
       shares: cible.shares,
       taux: cible.taux,
     },
-    construireReference(references.map((r) => ({ publieLe: r.published_at, format: r.format, taux: Number(r.taux) }))),
+    construireReference(references),
   );
 
   return {
@@ -401,6 +436,126 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
       donnees_indisponibles: cible.donnees_indisponibles,
     },
     analyse,
+    comparaison: {
+      age_heures: ageCible,
+      tolerance_heures: ageCible === null ? null : toleranceAgeHeures(ageCible),
+    },
+  };
+});
+
+/**
+ * Historique des mesures d’une publication : chaque actualisation ajoute une ligne, rien n’est écrasé.
+ * Indique aussi la prochaine mesure automatique, et si la page permet l’actualisation (reliée à Meta).
+ */
+app.get('/api/posts/:id/mesures', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { id } = req.params as { id: string };
+  if (!UUID.test(id)) return introuvable(reply);
+
+  const pub = (await db().query(
+    `SELECT p.id, p.published_at,
+            (pg.statut = 'actif' AND pg.facebook_page_id IS NOT NULL AND pg.token_chiffre IS NOT NULL) AS actualisable
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+      WHERE p.id = $1`,
+    [id])).rows[0];
+  if (!pub) return introuvable(reply);
+
+  const { rows } = await db().query(
+    `SELECT mesure_le, age_heures::float8 AS age_heures, origine, likes, comments, shares, views, reach,
+            followers_at_capture, engagement_rate::float8 AS engagement_rate, denominateur_type, donnees_indisponibles
+       FROM mesures_publication
+      WHERE post_id = $1
+      ORDER BY mesure_le DESC
+      LIMIT 500`,
+    [id]);
+  const publieLe = new Date(pub.published_at);
+  const derniere = rows[0]?.mesure_le ? new Date(rows[0].mesure_le) : null;
+  return {
+    publication: { id: pub.id, published_at: pub.published_at, actualisable: pub.actualisable === true },
+    mesures: rows.reverse(),
+    prochaine_mesure_le: derniere ? prochaineMesureLe(publieLe, derniere).toISOString() : null,
+    intervalle_heures: derniere ? intervalleActualisationHeures(ageEnHeures(publieLe, derniere)) : null,
+  };
+});
+
+/**
+ * Actualisation manuelle d’une publication, pour les éditeurs et les administrateurs.
+ * Une même publication ne peut être actualisée qu’une fois toutes les 15 minutes.
+ */
+app.post('/api/posts/:id/actualiser', async (req, reply) => {
+  const session = exiger(req, reply, 'editeur');
+  if (!session) return;
+  const { id } = req.params as { id: string };
+  if (!UUID.test(id)) return introuvable(reply);
+
+  const pub = (await db().query(
+    `SELECT p.id, p.post_id, p.published_at, pg.facebook_page_id, pg.token_chiffre, pg.statut
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+      WHERE p.id = $1`,
+    [id])).rows[0];
+  if (!pub) return introuvable(reply);
+  if (pub.statut !== 'actif' || !pub.facebook_page_id || !pub.token_chiffre) {
+    return reply.code(409).send({ erreur: 'Cette page n’est pas encore reliée à Meta : la publication ne peut pas être actualisée.' });
+  }
+
+  const recente = await db().query(
+    `SELECT 1 FROM mesures_publication WHERE post_id = $1 AND mesure_le > now() - interval '15 minutes' LIMIT 1`,
+    [id],
+  );
+  if ((recente.rowCount ?? 0) > 0) {
+    return reply.code(429).send({ erreur: 'Cette publication vient d’être actualisée. Réessaie dans quelques minutes.' });
+  }
+
+  const instant = new Date();
+  let m: MetriquesPost;
+  try {
+    m = await lireMetriquesPost(pub.post_id, dechiffrer(pub.token_chiffre), pub.facebook_page_id);
+  } catch (err) {
+    const permanente = err instanceof MetaApiError && err.permanent;
+    // 424 et non 502/503 : ces derniers signalent à l’interface un serveur en veille.
+    return reply.code(424).send({
+      erreur: permanente
+        ? 'Meta refuse la lecture de cette publication : le jeton a peut-être expiré ou les droits manquent.'
+        : 'Meta ne répond pas pour le moment. Réessaie dans quelques minutes.',
+    });
+  }
+
+  const eng = tauxEngagement(m, m.reach, m.followersAtCapture);
+  await enregistrerMesure(
+    { id: pub.id, publieLe: new Date(pub.published_at) },
+    {
+      likes: m.likes,
+      comments: m.comments,
+      shares: m.shares,
+      views: m.views,
+      reach: m.reach,
+      followersAtCapture: m.followersAtCapture,
+      engagementRate: eng.engagementRate,
+      denominateurType: eng.denominateurType,
+      donneesIndisponibles: m.donneesIndisponibles,
+    },
+    'manuelle',
+    instant,
+  );
+  await auditer(session.userId, 'actualiser_publication', id);
+
+  return {
+    mesure: {
+      mesure_le: instant.toISOString(),
+      age_heures: Math.round(ageEnHeures(new Date(pub.published_at), instant) * 100) / 100,
+      origine: 'manuelle',
+      likes: m.likes,
+      comments: m.comments,
+      shares: m.shares,
+      views: m.views,
+      reach: m.reach,
+      followers_at_capture: m.followersAtCapture,
+      engagement_rate: eng.engagementRate,
+      denominateur_type: eng.denominateurType,
+      donnees_indisponibles: m.donneesIndisponibles,
+    },
   };
 });
 

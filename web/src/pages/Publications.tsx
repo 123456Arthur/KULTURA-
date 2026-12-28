@@ -115,7 +115,7 @@ export default function Publications() {
           {donnees.map((p) => <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />)}
         </div>
       )}
-      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} />}
+      {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} onActualisee={() => posts.recharger()} />}
     </>
   );
 }

@@ -1,0 +1,189 @@
+/* Évolution d’une publication : historique des mesures, courbe du taux d’engagement, actualisation manuelle. */
+.evolution {
+  position: relative;
+  margin-top: 18px;
+  padding: 22px 22px 18px;
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  overflow: hidden;
+}
+/* Filet tricolore, signature visuelle de l’application. */
+.evolution::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--bleu) 0 33.33%, var(--jaune) 33.33% 66.66%, var(--rouge) 66.66% 100%);
+}
+.evolution-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.evolution-titre {
+  margin: 4px 0 0;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--texte);
+}
+.evolution-resume {
+  margin: 6px 0 0;
+  color: var(--discret);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.evolution-resume strong {
+  color: var(--texte);
+  font-weight: 600;
+}
+.evolution-prochaine {
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+  color: var(--discret);
+}
+.evolution-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.evolution-action:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.evolution-action .tourne {
+  animation: evolution-tourne 0.9s linear infinite;
+}
+@keyframes evolution-tourne {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evolution-action .tourne { animation: none; }
+}
+.evolution-confirmation {
+  margin: 10px 0 0;
+  color: var(--bleu);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.evolution-erreur {
+  margin: 10px 0 0;
+  color: var(--rouge);
+  font-size: 0.9rem;
+}
+.evolution-courbe {
+  margin: 18px 0 0;
+}
+.evolution-courbe svg {
+  display: block;
+  width: 100%;
+  height: 96px;
+  overflow: visible;
+}
+.evolution-axe {
+  stroke: var(--bordure);
+  stroke-width: 1;
+}
+.evolution-trait {
+  fill: none;
+  stroke: var(--bleu);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.evolution-point {
+  fill: var(--surface);
+  stroke: var(--bleu);
+  stroke-width: 1.6;
+}
+.evolution-point-dernier {
+  fill: var(--jaune);
+}
+.evolution-courbe-legende {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--discret);
+  font-variant-numeric: tabular-nums;
+}
+.evolution-courbe-titre {
+  flex-basis: 100%;
+  font-weight: 600;
+  color: var(--texte);
+}
+.evolution-liste {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.evolution-ligne {
+  padding: 12px 14px;
+  border: 1px solid var(--bordure);
+  border-radius: calc(var(--rayon) - 4px);
+  background: var(--fond);
+}
+.evolution-ligne-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 0.92rem;
+}
+.evolution-age {
+  color: var(--discret);
+  font-size: 0.85rem;
+}
+.evolution-origine {
+  margin-left: auto;
+  padding: 2px 9px;
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  color: var(--discret);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+.evolution-origine.actualisation {
+  border-color: var(--bleu);
+  color: var(--bleu);
+}
+.evolution-origine.manuelle {
+  border-color: var(--jaune);
+  color: var(--texte);
+  background: rgba(224, 168, 63, 0.14);
+}
+.evolution-chiffres {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.evolution-chiffre .libelle {
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--discret);
+}
+.evolution-chiffre .valeur {
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.evolution-chiffre .manquant {
+  font-size: 0.8rem;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--discret);
+}
+@media (max-width: 480px) {
+  .evolution { padding: 18px 16px 16px; }
+  .evolution-origine { margin-left: 0; }
+}
