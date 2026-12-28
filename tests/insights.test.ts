@@ -98,13 +98,13 @@ describe('Reprise des insights sur les captures existantes', () => {
     raw_response: { base: {} },
   };
 
-  it('complète la portée et les vues, recalcule le taux sur la portée et retire les indisponibles', () => {
+  it('complète la portée et les vues, recalcule le taux sur les abonnés et retire les indisponibles', () => {
     const maj = fusionnerInsights(captureSansPortee, { reach: 400, views: 500, erreurs: [], transitoire: false }, maintenant);
 
     expect(maj.reach).toBe(400);
     expect(maj.views).toBe(500);
-    expect(maj.engagementRate).toBeCloseTo(12 / 400);
-    expect(maj.denominateurType).toBe('portee');
+    expect(maj.engagementRate).toBeCloseTo(12 / 2000);
+    expect(maj.denominateurType).toBe('abonnes');
     expect(maj.donneesIndisponibles).toEqual([]);
     expect(maj.complete).toBe(true);
   });

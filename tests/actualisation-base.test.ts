@@ -166,10 +166,10 @@ describe.skipIf(!BASE_LOCALE)('Actualisation automatique (base locale)', () => {
         WHERE post_id = $1 AND origine = 'actualisation'`,
       [due.id],
     );
-    // (10 j’aime + 2 commentaires + 1 partage) / 200 de portée = 6,5 %.
+    // (10 j’aime + 2 commentaires + 1 partage) / 1 000 abonnés = 1,3 %.
     const ligne = premiere(rows);
-    expect(ligne.engagement_rate).toBeCloseTo(0.065, 4);
-    expect(ligne.denominateur_type).toBe('portee');
+    expect(ligne.engagement_rate).toBeCloseTo(0.013, 4);
+    expect(ligne.denominateur_type).toBe('abonnes');
   });
 
   it('n’actualise rien avec un plafond horaire nul', async () => {

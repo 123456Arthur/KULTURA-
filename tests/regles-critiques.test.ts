@@ -107,16 +107,16 @@ describe('Données manquantes jamais remplacées par zéro', () => {
 });
 
 describe('Taux d\'engagement', () => {
-  it('utilise la portée si elle est disponible', () => {
+  it('se calcule sur les abonnés, même si la portée est connue', () => {
     const r = tauxEngagement({ likes: 10, comments: 5, shares: 5 }, 200, 1000);
-    expect(r.engagementRate).toBeCloseTo(0.1);
-    expect(r.denominateurType).toBe('portee');
-  });
-
-  it('utilise les followers si la portée manque', () => {
-    const r = tauxEngagement({ likes: 10, comments: 5, shares: 5 }, null, 1000);
     expect(r.engagementRate).toBeCloseTo(0.02);
     expect(r.denominateurType).toBe('abonnes');
+  });
+
+  it('reste indisponible sans nombre d\'abonnés, même si la portée est connue', () => {
+    const r = tauxEngagement({ likes: 10, comments: 5, shares: 5 }, 200, null);
+    expect(r.engagementRate).toBeNull();
+    expect(r.denominateurType).toBeNull();
   });
 });
 

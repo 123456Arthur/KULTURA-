@@ -8,26 +8,27 @@ export interface EngagementResultat {
 }
 
 /**
- * Taux d'engagement = (likes + commentaires + partages) / portée.
- * Si la portée est indisponible, dénominateur = followers de la page.
- * Si aucun dénominateur : null (« Donnée indisponible »).
+ * Taux d'engagement = (likes + commentaires + partages) / abonnés de la page au moment du relevé.
+ * Pourquoi pas la portée : la portée lue par Meta (personnes uniques ayant vu le média) est souvent bien plus
+ * basse que les réactions, et donnait des taux de 40 % à 150 %. Les abonnés donnent un taux stable, comparable
+ * entre publications et entre pages de tailles différentes. La portée reste affichée à titre indicatif.
+ * Si une métrique ou les abonnés manquent : null (« Donnée indisponible »).
  */
 export function tauxEngagement(
   m: { likes: number | null; comments: number | null; shares: number | null },
-  reach: number | null,
+  _portee: number | null,
   followersAtCapture: number | null,
 ): EngagementResultat {
   if (m.likes === null || m.comments === null || m.shares === null) {
     return { engagementRate: null, denominateurType: null };
   }
-  const numerateur = m.likes + m.comments + m.shares;
-  if (reach !== null && reach > 0) {
-    return { engagementRate: numerateur / reach, denominateurType: 'portee' };
+  if (followersAtCapture === null || followersAtCapture <= 0) {
+    return { engagementRate: null, denominateurType: null };
   }
-  if (followersAtCapture !== null && followersAtCapture > 0) {
-    return { engagementRate: numerateur / followersAtCapture, denominateurType: 'abonnes' };
-  }
-  return { engagementRate: null, denominateurType: null };
+  return {
+    engagementRate: (m.likes + m.comments + m.shares) / followersAtCapture,
+    denominateurType: 'abonnes',
+  };
 }
 
 /** Progression vers l'objectif d'abonnés = actuels / cibles × 100 (valeur réelle, non plafonnée). */
