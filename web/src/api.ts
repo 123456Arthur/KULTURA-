@@ -128,9 +128,11 @@ export function pourcentage(v: number | null | undefined, decimales = 1): string
   return `${v.toFixed(decimales)} %`;
 }
 
+/** Taux d’engagement en pourcentage, à la française : 0,74 %. */
 export function tauxEng(v: number | string | null | undefined): string {
   if (v === null || v === undefined) return INDISPONIBLE;
-  return `${(Number(v) * 100).toFixed(2)} %`;
+  const texte = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) * 100);
+  return `${texte} %`;
 }
 
 export const STATUT_LIBELLE: Record<string, string> = {

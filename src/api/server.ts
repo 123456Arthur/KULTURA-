@@ -31,6 +31,7 @@ import { construireClasseurPilotage } from '../lib/export-classeur';
 import { creerCacheExport } from '../lib/export-cache';
 import { enregistrerExpert } from './expert';
 import { synchroniserAlertes } from '../lib/alertes';
+import { analyserPublication, construireReference } from '../lib/pourquoi-percee';
 import {
   construireSauvegarde,
   ErreurRestauration,
@@ -331,6 +332,76 @@ app.get('/api/posts/top', async (req, reply) => {
     }
     return { ...r, explication };
   });
+});
+
+/**
+ * Pourquoi une publication a performé : verdict et constats, comparés aux autres publications de la même page
+ * et mesurées sur la même base (portée ou abonnés). Sans assez de références, le verdict reste « À compléter ».
+ */
+app.get('/api/posts/:id/analyse', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const { id } = req.params as { id: string };
+  if (!UUID.test(id)) return introuvable(reply);
+
+  const cible = (await db().query(
+    `SELECT p.id, p.published_at, p.format, p.caption, pg.code AS page_code,
+            m.likes, m.comments, m.shares, m.views, m.reach, m.donnees_indisponibles,
+            m.captured_at AS mesure_le, m.denominateur_type AS base, m.engagement_rate::float8 AS taux
+       FROM posts p
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+       LEFT JOIN LATERAL (
+         SELECT ms.* FROM metric_snapshots ms
+          WHERE ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
+          ORDER BY (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC
+          LIMIT 1
+       ) m ON true
+      WHERE p.id = $1`,
+    [id])).rows[0];
+  if (!cible) return introuvable(reply);
+
+  // Une mesure par publication de référence, sur la même base que la publication analysée (jamais de mélange).
+  const references = (await db().query(
+    `SELECT DISTINCT ON (p.id) p.published_at, p.format, ms.engagement_rate::float8 AS taux
+       FROM posts p
+       JOIN metric_snapshots ms ON ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
+      WHERE p.page_id = (SELECT page_id FROM posts WHERE id = $1)
+        AND p.id <> $1
+        AND ms.engagement_rate IS NOT NULL
+        AND ms.denominateur_type = $2
+      ORDER BY p.id, (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC`,
+    [id, cible.base])).rows;
+
+  const analyse = analyserPublication(
+    {
+      format: cible.format,
+      legende: cible.caption,
+      publieLe: cible.published_at,
+      likes: cible.likes,
+      comments: cible.comments,
+      shares: cible.shares,
+      taux: cible.taux,
+    },
+    construireReference(references.map((r) => ({ publieLe: r.published_at, format: r.format, taux: Number(r.taux) }))),
+  );
+
+  return {
+    publication: {
+      id: cible.id,
+      page_code: cible.page_code,
+      published_at: cible.published_at,
+      format: cible.format,
+      mesure_le: cible.mesure_le,
+      base: cible.base,
+      taux: cible.taux,
+      likes: cible.likes,
+      comments: cible.comments,
+      shares: cible.shares,
+      views: cible.views,
+      reach: cible.reach,
+      donnees_indisponibles: cible.donnees_indisponibles,
+    },
+    analyse,
+  };
 });
 
 app.get('/api/alerts', async (req, reply) => {

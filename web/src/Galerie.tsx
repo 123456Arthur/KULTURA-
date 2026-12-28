@@ -7,6 +7,7 @@ import { A_COMPLETER, dateLocale, nombre, tauxEng } from './api';
 import { NON_FOURNIES_PAR_META, dateHeure, estEnAttente, libelleManquant, libelleMetrique, manquantesReelles } from './lib/mesure';
 import { palette, useDonnees } from './ui';
 import { AjoutPhoto, peutEditer } from './photos';
+import { AnalysePublication } from './AnalysePublication';
 
 export type Publication = {
   id: string;
@@ -185,6 +186,7 @@ export function FenetrePublication({ p, fermer, onAjoutee }: { p: Publication; f
             </div>
             <p style={{ lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{p.caption ?? 'Publication sans texte.'}</p>
             {p.explication && <p className="discret">{p.explication}</p>}
+            <AnalysePublication id={p.id} />
             {!enAttente && indisponibles.length > 0 && (
               <p className="discret">
                 Non renseignées : {indisponibles.map(libelleMetrique).join(', ')}.

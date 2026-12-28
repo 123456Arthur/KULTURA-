@@ -1,0 +1,128 @@
+/* « Pourquoi ça a percé » dans le détail d’une publication.
+   Vert profond = atout, terracotta = à travailler, or = verdict neutre, pointillés = donnée à compléter. */
+.analyse {
+  position: relative;
+  min-width: 0;
+  margin-top: 18px;
+  padding: 20px 18px 18px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+/* Bande tricolore, en écho aux couleurs de la charte. */
+.analyse::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--bleu) 0 33.33%, var(--jaune) 33.33% 66.66%, var(--rouge) 66.66% 100%);
+}
+
+/* Marge à droite : le bouton de fermeture de la fenêtre reste au-dessus du contenu qui défile. */
+.analyse-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-right: 44px;
+}
+
+.analyse-verdict {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--discret);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.analyse-verdict.percee { background: var(--bleu); }
+.analyse-verdict.au_niveau { background: var(--jaune); color: var(--texte); }
+.analyse-verdict.sous_la_moyenne { background: var(--rouge); }
+.analyse-verdict.a_completer { background: transparent; color: var(--discret); border: 1px dashed var(--discret); }
+
+.analyse-resume {
+  margin: 14px 0 6px;
+  color: var(--texte);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.analyse-base {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.analyse-groupe { margin-top: 16px; }
+
+.analyse-groupe h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.analyse-groupe h4 svg { width: 16px; height: 16px; flex: none; }
+.analyse-groupe.atout h4 { color: var(--bleu); }
+.analyse-groupe.point_faible h4 { color: var(--rouge); }
+.analyse-groupe.a_completer h4 { color: var(--discret); }
+
+.analyse-nombre {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--fond);
+  color: var(--texte);
+  font-size: 11.5px;
+}
+
+.analyse-groupe ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.analyse-groupe li {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px 10px 14px;
+  border-radius: 12px;
+  background: var(--fond);
+  border-left: 3px solid var(--discret);
+}
+.analyse-groupe.atout li { border-left-color: var(--bleu); }
+.analyse-groupe.point_faible li { border-left-color: var(--rouge); }
+.analyse-groupe.a_completer li { border-left-color: var(--jaune); }
+
+.analyse-groupe li strong { font-size: 14px; }
+.analyse-groupe li span {
+  color: var(--texte);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.analyse-groupe li em {
+  color: var(--discret);
+  font-size: 13px;
+  font-style: normal;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.analyse-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}

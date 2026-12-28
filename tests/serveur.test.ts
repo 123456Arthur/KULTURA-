@@ -30,6 +30,11 @@ describe('Routes API', () => {
     const r = await app.inject({ method: 'GET', url: '/api/pages' });
     expect(r.statusCode).toBe(401);
   });
+
+  it('exige une session pour l’analyse d’une publication', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/posts/00000000-0000-4000-8000-000000000000/analyse' });
+    expect(r.statusCode).toBe(401);
+  });
 });
 
 describe('Passe de collecte déclenchée par le planificateur', () => {
