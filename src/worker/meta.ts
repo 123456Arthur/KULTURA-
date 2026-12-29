@@ -217,6 +217,15 @@ export async function resoudrePageId(nomUtilisateur: string, token: string): Pro
   return typeof body?.id === 'string' ? body.id : null;
 }
 
+/**
+ * Identifiant et nom de la page à laquelle appartient un jeton de page : Meta répond avec la page elle-même.
+ * Permet de vérifier un identifiant sans dépendre d'une URL (certaines pages n'ont qu'une URL profile.php).
+ */
+export async function lireIdentifiantDuJeton(token: string): Promise<{ id: string; name: string } | null> {
+  const body = await graphGet('/me', token, { fields: 'id,name' });
+  return typeof body?.id === 'string' && typeof body?.name === 'string' ? { id: body.id, name: body.name } : null;
+}
+
 /** Extrait le nom d'utilisateur d'une URL Facebook (vide si c'est une URL profile.php?id=...). */
 export function nomUtilisateurDepuisUrl(url: string): string | null {
   const m = url.match(/facebook\.com\/([^/?#]+)/i);

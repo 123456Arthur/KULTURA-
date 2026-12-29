@@ -4,7 +4,58 @@
 import { fileURLToPath } from 'node:url';
 import { db, fermer } from '../lib/db';
 import { dechiffrer } from '../lib/secrets';
-import { nomUtilisateurDepuisUrl, resoudrePageId } from './meta';
+import { lireIdentifiantDuJeton, nomUtilisateurDepuisUrl, resoudrePageId } from './meta';
+
+/** Normalise un nom pour comparer : sans accents, sans ponctuation ni espaces, en minuscules. */
+export function normaliserNom(nom: string): string {
+  return nom.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Vrai si le nom renvoyé par Meta correspond à la page. Meta peut ajouter un mot (« Academy », par exemple) :
+ * on vérifie donc que le nom enregistré figure dans le nom de Meta.
+ */
+export function nomsCorrespondent(nomPage: string, nomMeta: string): boolean {
+  const attendu = normaliserNom(nomPage);
+  const recu = normaliserNom(nomMeta);
+  return attendu.length > 0 && recu.includes(attendu);
+}
+
+/**
+ * Vérifie que chaque identifiant enregistré correspond à la page de son jeton.
+ * Un jeton de page renvoie sa propre page : si l'identifiant est faux, il est remplacé par celui de Meta,
+ * seulement si le nom renvoyé correspond à la page. Sinon, rien n'est modifié et le jeton est signalé.
+ */
+export async function corrigerIdentifiantsDepuisJetons(): Promise<string[]> {
+  const { rows } = await db().query<{
+    id: string;
+    code: string;
+    nom: string;
+    facebook_page_id: string | null;
+    token_chiffre: Buffer;
+  }>(`SELECT id, code, nom, facebook_page_id, token_chiffre FROM pages WHERE token_chiffre IS NOT NULL`);
+  const comptes: string[] = [];
+  for (const page of rows) {
+    try {
+      const lu = await lireIdentifiantDuJeton(dechiffrer(page.token_chiffre));
+      if (!lu) {
+        comptes.push(`${page.code} : Meta n'a pas renvoyé d'identifiant pour ce jeton.`);
+        continue;
+      }
+      if (!nomsCorrespondent(page.nom, lu.name)) {
+        comptes.push(`${page.code} : ce jeton appartient à une autre page. Identifiant inchangé.`);
+        continue;
+      }
+      if (lu.id !== page.facebook_page_id) {
+        await db().query(`UPDATE pages SET facebook_page_id = $2 WHERE id = $1`, [page.id, lu.id]);
+        comptes.push(`${page.code} : identifiant corrigé.`);
+      }
+    } catch (err) {
+      comptes.push(`${page.code} : vérification impossible (${err instanceof Error ? err.name : 'erreur'}).`);
+    }
+  }
+  return comptes;
+}
 
 /** Renvoie un compte rendu par page. Une erreur sur une page n'interrompt pas les autres. */
 export async function resoudreIdentifiantsManquants(): Promise<string[]> {

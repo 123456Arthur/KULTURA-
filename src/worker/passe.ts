@@ -3,7 +3,7 @@
 // une passe en retard ou interrompue ne fait perdre aucune capture.
 import { db } from '../lib/db';
 import { detecterPublications, snapshotAbonnes, traiterJusquaVide } from './index';
-import { resoudreIdentifiantsManquants } from './resoudre';
+import { corrigerIdentifiantsDepuisJetons, resoudreIdentifiantsManquants } from './resoudre';
 import { cacherPhotos, type ResultatMedias } from './medias';
 import { marquerPasseReussie } from '../lib/sante';
 import { synchroniserAlertes } from '../lib/alertes';
@@ -32,7 +32,11 @@ async function essayer<T>(nom: string, etape: () => Promise<T>): Promise<T | und
 
 export async function passeDeCollecte(): Promise<ResultatPasse> {
   const debut = Date.now();
-  const identifiants = (await essayer('identifiants', resoudreIdentifiantsManquants)) ?? [];
+  // Identifiants : d'abord ceux à trouver, puis vérification de chaque identifiant enregistré contre son jeton.
+  const identifiants = [
+    ...((await essayer('identifiants', resoudreIdentifiantsManquants)) ?? []),
+    ...((await essayer('corrections', corrigerIdentifiantsDepuisJetons)) ?? []),
+  ];
   // Lire les publications est le premier appel réel à Meta. La passe n'est réussie que si au moins une page a été lue :
   // si toutes échouent (jeton expiré, page inaccessible), elle n'est pas comptée comme réussie et l'alerte de retard se déclenche.
   const publicationsLues = await essayer('publications', async () => {
