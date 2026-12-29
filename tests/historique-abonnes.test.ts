@@ -44,7 +44,7 @@ describe('lireAbonnesParJour', () => {
       { date: new Date('2026-11-03T08:00:00Z'), valeur: 2105 },
     ]);
     expect(appels[0]).toContain('/123/insights');
-    expect(appels[0]).toContain('metric=page_fans');
+    expect(appels[0]).toContain('metric=page_follows');
     expect(appels[0]).toContain('period=day');
     expect(appels[0]).toContain('since=2026-11-01');
   });

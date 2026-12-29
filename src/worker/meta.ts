@@ -176,7 +176,7 @@ export async function lireAbonnes(pageId: string, token: string): Promise<number
 }
 
 /**
- * Abonnés jour par jour (métrique page_fans : nombre de « j'aime » de la page à la fin de chaque jour).
+ * Abonnés jour par jour (métrique page_follows : nombre d'abonnés de la page à la fin de chaque jour).
  * Une valeur ou une date illisible est ignorée, jamais remplacée par 0.
  */
 export async function lireAbonnesParJour(
@@ -186,7 +186,7 @@ export async function lireAbonnesParJour(
   jusqu: Date,
 ): Promise<{ date: Date; valeur: number }[]> {
   const body = await graphGet(`/${pageId}/insights`, token, {
-    metric: 'page_fans',
+    metric: 'page_follows',
     period: 'day',
     since: depuis.toISOString().slice(0, 10),
     until: jusqu.toISOString().slice(0, 10),

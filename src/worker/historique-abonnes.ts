@@ -1,4 +1,4 @@
-// Historique des abonnés : Meta donne le nombre de « j'aime » de chaque page jour par jour depuis le 1er novembre.
+// Historique des abonnés : Meta donne le nombre d'abonnés de chaque page jour par jour depuis le 1er novembre.
 // Une page qui n'a encore aucun relevé antérieur à décembre reçoit ces valeurs ; les passes suivantes l'ignorent.
 import { db } from '../lib/db';
 import { dechiffrer } from '../lib/secrets';
@@ -51,7 +51,10 @@ export async function completerHistoriqueAbonnes(maintenant: Date = new Date()):
       bilan.releves += releves.length;
     } catch (err) {
       bilan.erreurs++;
-      console.error(JSON.stringify({ etape: 'historique-abonnes', page: page.code, erreur: String(err) }));
+      const message = String(err);
+      console.error(JSON.stringify({ etape: 'historique-abonnes', page: page.code, erreur: message }));
+      // Si Meta refuse le nom de la métrique, il la refusera pour chaque page : on arrête la passe ici, sans répéter l'erreur.
+      if (message.includes('valid insights metric')) break;
     }
   }
   return bilan;
