@@ -12,6 +12,10 @@ import {
 import { tauxEngagement } from '../lib/calculs';
 import { enregistrerMesure } from '../lib/mesures';
 import { listerPublications, listerPublicationsDepuis, lireMetriquesPost, lireAbonnes, MetaApiError } from './meta';
+import { traiterParGroupes } from './drainage';
+
+/** Captures traitées en même temps : chacune attend la réponse de Meta, deux à la fois divisent cette attente par deux. */
+const CAPTURES_SIMULTANEES = 2;
 
 const INTERVALLE_DETECTION_MS = 15 * 60 * 1000;
 const INTERVALLE_JOBS_MS = 30 * 1000;
@@ -325,14 +329,15 @@ export async function traiterJusquaVide(budgetMs: number): Promise<number> {
   while (Date.now() - debut < budgetMs) {
     const jobs = await reserverJobs();
     if (jobs.length === 0) break;
-    for (const job of jobs) {
+    traites += await traiterParGroupes(jobs, CAPTURES_SIMULTANEES, async (job) => {
       try {
         await executerCapture(job as any);
-        traites++;
+        return 1;
       } catch (err) {
         log('erreur inattendue sur job', { job: job.id, error: String(err) });
+        return 0;
       }
-    }
+    });
   }
   return traites;
 }

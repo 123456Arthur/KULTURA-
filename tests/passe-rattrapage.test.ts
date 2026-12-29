@@ -1,6 +1,6 @@
 // Rattrapage en tranches : les lots s'enchaînent jusqu'à épuisement ou jusqu'à l'échéance.
 import { describe, it, expect } from 'vitest';
-import { vidangerPhotos, vidangerReprises } from '../src/worker/drainage';
+import { traiterParGroupes, vidangerPhotos, vidangerReprises } from '../src/worker/drainage';
 
 /** Horloge simulée : chaque appel de lot coûte 1 000 ms. */
 function horloge() {
@@ -54,6 +54,28 @@ describe('vidangerPhotos', () => {
     const total = await vidangerPhotos(3500, lot, h.maintenant);
     expect(appels).toBe(4);
     expect(total.publications).toBe(160);
+  });
+});
+
+describe('traiterParGroupes', () => {
+  it('ne dépasse jamais la limite de tâches simultanées et additionne les résultats', async () => {
+    let enCours = 0;
+    let pic = 0;
+    const traiter = async (n: number) => {
+      enCours++;
+      pic = Math.max(pic, enCours);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      enCours--;
+      return n % 2 === 0 ? 1 : 0;
+    };
+    const total = await traiterParGroupes([1, 2, 3, 4, 5, 6, 7], 2, traiter);
+    expect(total).toBe(3);
+    expect(pic).toBe(2);
+  });
+
+  it('traite tous les éléments quand la liste est plus courte que la limite', async () => {
+    const total = await traiterParGroupes([1], 3, async () => 1);
+    expect(total).toBe(1);
   });
 });
 

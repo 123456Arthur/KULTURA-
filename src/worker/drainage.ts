@@ -45,3 +45,18 @@ export async function vidangerReprises(
   }
   return total;
 }
+
+/** Traite les éléments par groupes de `simultanes` tâches lancées en même temps. Renvoie la somme des résultats. */
+export async function traiterParGroupes<T>(
+  elements: readonly T[],
+  simultanes: number,
+  traiter: (element: T) => Promise<number>,
+): Promise<number> {
+  const taille = Math.max(1, Math.floor(simultanes));
+  let total = 0;
+  for (let i = 0; i < elements.length; i += taille) {
+    const valeurs = await Promise.all(elements.slice(i, i + taille).map((element) => traiter(element)));
+    total += valeurs.reduce((somme, valeur) => somme + valeur, 0);
+  }
+  return total;
+}

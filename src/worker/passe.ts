@@ -18,9 +18,9 @@ const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
  * une passe reste sous ce seuil, et la suivante reprend exactement là où la précédente s'est arrêtée.
  */
 export const BUDGET_PASSE_MS = 11 * 60 * 1000;
-/** Temps réservé aux photos ; les captures prennent ensuite le reste, sauf les 2 dernières minutes. */
+/** Temps réservé aux photos ; les captures prennent ensuite le reste, sauf la dernière minute. */
 const DUREE_PHOTOS_MS = 4 * 60 * 1000;
-const RESERVE_FIN_MS = 2 * 60 * 1000;
+const RESERVE_FIN_MS = 60 * 1000;
 
 export interface ResultatPasse {
   terminee_a: string;
