@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, BellRing, CheckCheck, Eye } from 'lucide-react';
 import { api, dateLocale } from '../api';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
+import { LIBELLES } from '../lib/alertes-libelles';
 
 type Alerte = {
   id: number;
@@ -10,19 +11,6 @@ type Alerte = {
   statut: string;
   created_at: string;
   page_code: string | null;
-};
-
-export const LIBELLES: Record<string, string> = {
-  capture_tardive: 'Publication détectée tard',
-  erreur_permission: 'Accès Meta refusé',
-  collecte_echouee: 'Collecte échouée',
-  collecte_en_retry: 'Nouvelle tentative de collecte',
-  donnee_indisponible: 'Donnée indisponible',
-  collecte_arretee: 'Collecte arrêtée',
-  base_expiration: 'Base de données à migrer',
-  page_silencieuse: 'Page sans publication récente',
-  objectif_en_retard: 'Objectif en retard',
-  publication_forte: 'Publication qui a fortement marché',
 };
 
 const GRAVITE: Record<string, 'haute' | 'moyenne' | 'info'> = {

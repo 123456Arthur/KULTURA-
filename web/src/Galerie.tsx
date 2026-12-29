@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, ExternalLink, Heart, ImageOff, MessageCircle, Play, Share2, X } from 'lucide-react';
 import './chiffres-publication.css';
-import { A_COMPLETER, dateLocale, nombre, tauxEng } from './api';
+import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, tauxEng } from './api';
 import { NON_FOURNIES_PAR_META, dateHeure, estEnAttente, libelleManquant, libelleMetrique, manquantesReelles } from './lib/mesure';
 import { palette, useDonnees } from './ui';
 import { AjoutPhoto, peutEditer } from './photos';
@@ -33,24 +33,29 @@ export type Publication = {
   explication?: string;
 };
 
-/** Adresse de l'image d'une publication : photo capturée à la main d'abord, sinon photo d'origine Facebook. */
-export function sourceImage(p: { id: string; a_photo: boolean; media_url?: string | null }, version = 0): string | null {
-  if (p.a_photo) return `/api/medias/posts/${p.id}${version ? `?v=${version}` : ''}`;
-  return p.media_url ?? null;
+/** Adresse de l'image d'une publication : toujours la copie stockée sur le serveur. Le lien Facebook d'origine n'est jamais affiché : il expire et il charge des ressources tierces. */
+export function sourceImage(p: { id: string; a_photo: boolean }, version = 0): string | null {
+  return p.a_photo ? `/api/medias/posts/${p.id}${version ? `?v=${version}` : ''}` : null;
 }
 
-/** Image avec repli : un lien Facebook qui a expiré affiche « Photo indisponible », jamais une image cassée. */
-export function ImagePublication({ src, alt = '', code }: { src: string | null; alt?: string; code?: string }) {
+/** Libellé d’une publication sans image : « Photo à venir » quand une copie est attendue, « Pas de photo » pour un texte seul. */
+export function libelleSansPhoto(p: { a_photo: boolean; media_url?: string | null }): string {
+  if (p.a_photo) return 'Photo indisponible';
+  return p.media_url ? 'Photo à venir' : 'Pas de photo';
+}
+
+/** Image avec repli : une copie qui ne s’affiche plus donne « Photo indisponible », jamais une image cassée. */
+export function ImagePublication({ src, alt = '', code, sansImage = 'Photo indisponible' }: { src: string | null; alt?: string; code?: string; sansImage?: string }) {
   const [echec, setEchec] = useState(false);
   useEffect(() => setEchec(false), [src]);
   if (!src || echec) {
     return (
       <div className="sans-image" style={code ? palette(code) : undefined}>
-        <ImageOff /><span>Photo indisponible</span>
+        <ImageOff /><span>{src ? 'Photo indisponible' : sansImage}</span>
       </div>
     );
   }
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setEchec(true)} />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setEchec(true)} />;
 }
 
 function Engagement({ valeur }: { valeur: string | number | null }) {
@@ -66,8 +71,9 @@ const CHIFFRES_CARTE: { cle: 'likes' | 'comments' | 'shares' | 'views'; libelle:
 ];
 
 function MiniChiffres({ p }: { p: Publication }) {
+  const attente = estEnAttente(p.capture_status);
   return (
-    <div className="mini-chiffres" aria-label="Chiffres de la publication">
+    <div className="mini-chiffres" role="group" aria-label="Chiffres de la publication">
       {CHIFFRES_CARTE.map(({ cle, libelle, icone: Icone }) => {
         const valeur = p[cle];
         const absent = valeur == null;
@@ -75,7 +81,7 @@ function MiniChiffres({ p }: { p: Publication }) {
           <span
             key={cle}
             className={`mini-chiffre${absent ? ' indisponible' : ''}`}
-            title={absent ? `${libelle} : donnée indisponible` : `${libelle} : ${nombre(valeur)}`}
+            title={absent ? `${libelle} : ${attente ? A_COMPLETER : INDISPONIBLE}` : `${libelle} : ${nombre(valeur)}`}
           >
             <Icone aria-hidden="true" />
             <b>{absent ? '—' : nombre(valeur)}</b>
@@ -89,7 +95,7 @@ function MiniChiffres({ p }: { p: Publication }) {
 export function CartePhoto({ p, rang, onOuvrir }: { p: Publication; rang?: number; onOuvrir: () => void }) {
   return (
     <button type="button" className="photo" onClick={onOuvrir} aria-label={`Ouvrir la publication de ${p.page_nom}`}>
-      <ImagePublication src={sourceImage(p)} code={p.page_code} />
+      <ImagePublication src={sourceImage(p)} code={p.page_code} sansImage={libelleSansPhoto(p)} />
       <div className="voile" />
       {p.format === 'vidéo' && <span className="lecture" aria-hidden="true"><Play /></span>}
       <div className="infos">
@@ -163,7 +169,7 @@ export function FenetrePublication({ p: publicationOuverte, fermer, onAjoutee, o
                 loading="lazy"
               />
             ) : (
-              <ImagePublication src={sourceImage({ ...p, a_photo: aPhoto }, version)} code={p.page_code} />
+              <ImagePublication src={sourceImage({ ...p, a_photo: aPhoto }, version)} code={p.page_code} sansImage={libelleSansPhoto({ a_photo: aPhoto, media_url: p.media_url })} />
             )}
           </div>
           <div className="texte">

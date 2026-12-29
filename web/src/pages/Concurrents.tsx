@@ -40,7 +40,7 @@ export default function Concurrents() {
               <article className="carte" key={c.id}>
                 <h3 style={{ margin: '0 0 6px', fontSize: '1.02rem' }}>{c.nom}</h3>
                 <p className="discret">
-                  Abonnés : {c.followers === null ? 'Donnée indisponible' : nombre(c.followers)}
+                  Abonnés : {c.followers === null ? A_COMPLETER : nombre(c.followers)}
                 </p>
                 <p className="discret" style={{ marginTop: 6 }}>
                   Mise à jour : {c.derniere_maj ? dateLocale(c.derniere_maj) : A_COMPLETER}

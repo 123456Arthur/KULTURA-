@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
+import { enregistrerDefense, enregistrerSecurite } from './defense';
 import { db } from '../lib/db';
 import { passeDeCollecte } from '../worker/passe';
 import { doitLancerRattrapage } from '../lib/rattrapage-visite';
@@ -50,10 +51,23 @@ import {
 } from '../lib/sauvegarde';
 
 // Un seul relais devant l'application (le proxy de Render) : l'adresse qu'il ajoute est la seule retenue comme IP du client.
-export const app = Fastify({ logger: true, trustProxy: (_adresse: string, saut: number) => saut < 1 });
+// Le journal ne garde que le chemin : le jeton de réinitialisation voyage dans la requête (?jeton=…) et ne doit jamais être écrit.
+export const app = Fastify({
+  logger: {
+    serializers: {
+      req: (requete: { method: string; url?: string; ip: string }) => ({
+        method: requete.method,
+        url: (requete.url ?? '').split('?')[0],
+        remoteAddress: requete.ip,
+      }),
+    },
+  },
+  trustProxy: (_adresse: string, saut: number) => saut < 1,
+});
 await app.register(cookie);
 // En-têtes de sécurité, session lue en base, contrôle d'origine et erreurs sans détail : voir protection.ts.
 enregistrerProtection(app);
+enregistrerDefense(app);
 
 /**
  * Vérifie la session (lue en base par enregistrerProtection), le changement de mot de passe obligatoire
@@ -334,16 +348,19 @@ app.get('/api/posts/top', async (req, reply) => {
       LIMIT 20`,
   );
   return rows.map((r) => {
-    const ecart = r.engagement_moyen_page ? ((Number(r.engagement_rate) / Number(r.engagement_moyen_page)) - 1) * 100 : null;
+    // Une valeur absente n’est jamais comptée comme 0 : sans taux mesuré, aucun écart chiffré.
+    const taux = r.engagement_rate === null ? null : Number(r.engagement_rate);
+    const moyenne = r.engagement_moyen_page === null ? null : Number(r.engagement_moyen_page);
+    const ecart = taux !== null && moyenne !== null && moyenne > 0 ? ((taux / moyenne) - 1) * 100 : null;
     const formatTexte = r.format ?? 'À compléter';
     let explication: string;
     if (ecart !== null) {
       explication = `${ecart >= 0 ? '+' : ''}${ecart.toFixed(0)} % d’engagement par rapport à la moyenne de la page, format ${formatTexte}.`;
-    } else if (r.interactions_moyennes_page && Number(r.interactions_moyennes_page) > 0) {
+    } else if (r.likes !== null && r.comments !== null && r.shares !== null && r.interactions_moyennes_page && Number(r.interactions_moyennes_page) > 0) {
       const ecartInter = ((Number(r.interactions) / Number(r.interactions_moyennes_page)) - 1) * 100;
-      explication = `${ecartInter >= 0 ? '+' : ''}${ecartInter.toFixed(0)} % d’interactions (réactions, commentaires, partages) par rapport à la moyenne de la page, format ${formatTexte}. Taux d’engagement indisponible : portée absente.`;
+      explication = `${ecartInter >= 0 ? '+' : ''}${ecartInter.toFixed(0)} % d’interactions (réactions, commentaires, partages) par rapport à la moyenne de la page, format ${formatTexte}. Taux d’engagement non calculé : nombre d’abonnés inconnu à la mesure.`;
     } else {
-      explication = 'Donnée indisponible';
+      explication = 'À compléter : pas encore assez de publications mesurées sur cette page pour comparer.';
     }
     return { ...r, explication };
   });
@@ -840,6 +857,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 enregistrerExpert(app, exiger);
 enregistrerComptes(app, exiger);
 enregistrerReinitialisation(app);
+enregistrerSecurite(app, exiger);
 
 // Le site React (web/dist) est servi par la même application.
 const DOSSIER_SITE = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -852,7 +870,7 @@ if (siteDisponible) {
 // Une route /api inconnue ou un fichier manquant renvoie une erreur 404 en JSON.
 app.setNotFoundHandler(async (req, reply) => {
   const chemin = req.url.split('?')[0] ?? '/';
-  const adresseDuSite = !chemin.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(chemin);
+  const adresseDuSite = !chemin.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(chemin) && !/(^|\/)\./.test(chemin);
   if (siteDisponible && req.method === 'GET' && adresseDuSite) return reply.sendFile('index.html');
   return reply.code(404).send({ erreur: 'Introuvable' });
 });

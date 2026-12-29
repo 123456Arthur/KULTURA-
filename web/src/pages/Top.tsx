@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { A_COMPLETER, dateLocale, nombre, tauxEng } from '../api';
+import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, tauxEng } from '../api';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
 import { FenetrePublication, ImagePublication, sourceImage, type Publication } from '../Galerie';
 
@@ -33,12 +33,12 @@ export default function Top() {
               <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
                 <div className="eyebrow" style={{ margin: 0 }}>{p.page_nom} · {p.format ?? A_COMPLETER}</div>
                 <div className="discret">{dateLocale(p.published_at)}</div>
-                <p style={{ lineHeight: 1.5 }}>{p.explication ?? 'Donnée indisponible'}</p>
+                <p style={{ lineHeight: 1.5 }}>{p.explication ?? INDISPONIBLE}</p>
                 <div className="chiffres-duo">
-                  <span>Interactions <strong>{p.interactions == null ? 'Donnée indisponible' : nombre(p.interactions)}</strong></span>
-                  <span>Engagement <strong>{p.engagement_rate == null ? 'Donnée indisponible' : tauxEng(p.engagement_rate)}</strong></span>
-                  <span>Portée <strong>{p.reach == null ? 'Donnée indisponible' : nombre(p.reach)}</strong></span>
-                  <span>J’aime <strong>{p.likes == null ? 'Donnée indisponible' : nombre(p.likes)}</strong></span>
+                  <span>Interactions <strong>{p.interactions == null ? INDISPONIBLE : nombre(p.interactions)}</strong></span>
+                  <span>Engagement <strong>{p.engagement_rate == null ? INDISPONIBLE : tauxEng(p.engagement_rate)}</strong></span>
+                  <span>Portée <strong>{p.reach == null ? INDISPONIBLE : nombre(p.reach)}</strong></span>
+                  <span>J’aime <strong>{p.likes == null ? INDISPONIBLE : nombre(p.likes)}</strong></span>
                 </div>
                 <div>
                   <button type="button" className="secondaire" onClick={() => setOuverte(p)}>Voir la publication</button>

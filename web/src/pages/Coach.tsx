@@ -18,6 +18,7 @@ const LIBELLES_ETAT: Record<EtatPlan, string> = {
   ok: 'Bon',
   a_faire: 'À faire',
   indisponible: 'Donnée indisponible',
+  a_completer: 'À compléter',
 };
 
 const CIRCONFERENCE = 2 * Math.PI * 52;

@@ -41,7 +41,7 @@ export type Brouillon = {
 };
 
 export type IdPlan = 'abonnes' | 'regularite' | 'creneaux' | 'format';
-export type EtatPlan = 'ok' | 'a_faire' | 'indisponible';
+export type EtatPlan = 'ok' | 'a_faire' | 'indisponible' | 'a_completer';
 
 export type EntreePlan = { id: IdPlan; titre: string; detail: string; etat: EtatPlan };
 
@@ -185,9 +185,9 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
   if (o.actuel === null) {
     plan.push({
       id: 'abonnes',
-      titre: 'Abonnés : Donnée indisponible',
+      titre: 'Abonnés : À compléter',
       detail: 'Pas encore de relevé d’abonnés pour cette page.',
-      etat: 'indisponible',
+      etat: 'a_completer',
     });
   } else if (o.restant === 0) {
     plan.push({
@@ -201,7 +201,7 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
       id: 'abonnes',
       titre: 'Rythme nécessaire : À compléter',
       detail: 'Il faut une cible et une date de fin pour calculer le rythme.',
-      etat: 'indisponible',
+      etat: 'a_completer',
     });
   } else {
     const parSemaine = nombre(Math.round(o.rythmeRequis * 7));
@@ -224,7 +224,7 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
         id: 'abonnes',
         titre: `Viser environ ${parSemaine} abonnés cette semaine`,
         detail: 'Rythme hors pics non mesurable pour l’instant.',
-        etat: 'indisponible',
+        etat: 'a_completer',
       });
     }
   }
@@ -234,9 +234,9 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
   if (sept.length === 0) {
     plan.push({
       id: 'regularite',
-      titre: 'Régularité : Donnée indisponible',
+      titre: 'Régularité : À compléter',
       detail: 'Pas encore de publications sur la période.',
-      etat: 'indisponible',
+      etat: 'a_completer',
     });
   } else {
     const jours = sept.filter((j) => j.publications > 0).length;
@@ -254,7 +254,7 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
       id: 'creneaux',
       titre: 'Créneaux : À compléter',
       detail: 'Il faut au moins 3 publications sur un même créneau pour le classer.',
-      etat: 'indisponible',
+      etat: 'a_completer',
     });
   } else {
     plan.push({
@@ -279,7 +279,7 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
           id: 'format',
           titre: 'Format : À compléter',
           detail: 'Pas encore de format avec un engagement mesurable.',
-          etat: 'indisponible',
+          etat: 'a_completer',
         },
   );
 

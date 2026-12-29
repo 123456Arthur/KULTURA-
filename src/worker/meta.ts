@@ -233,6 +233,12 @@ export async function lirePhotosPage(pageId: string, token: string): Promise<{ p
   };
 }
 
+/** Adresse neuve de l'image d'une publication : les adresses Facebook expirent, Meta en fournit une autre. */
+export async function lireImagePublication(postId: string, token: string): Promise<string | null> {
+  const body = await graphGet(`/${postId}`, token, { fields: 'full_picture' });
+  return typeof body?.full_picture === 'string' ? body.full_picture : null;
+}
+
 const HOTES_IMAGES = /(\.|^)(fbcdn\.net|facebook\.com)$/i;
 const TYPES_IMAGES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const TAILLE_MAX_IMAGE = 3 * 1024 * 1024;

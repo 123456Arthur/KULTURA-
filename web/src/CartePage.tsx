@@ -1,6 +1,6 @@
 // Carte d'une page : bandeau photo, avatar, progression vers l'objectif, engagement et score.
 import { Link } from 'react-router-dom';
-import { A_COMPLETER, INDISPONIBLE, nombre, pourcentage, tauxEng } from './api';
+import { A_COMPLETER, nombre, pourcentage, tauxEng } from './api';
 import { Avatar, Barre, Photo, Statut } from './ui';
 
 export type PageCarte = {
@@ -43,12 +43,12 @@ export function CartePage({ p, r }: { p: PageCarte; r?: ResumePage }) {
         <div>
           <Barre valeur={p.progression} />
           <div className="ligne" style={{ marginTop: 9 }}>
-            <span className="discret">{pourcentage(p.progression)}</span>
-            <span className="discret">{nombre(p.followers_actuels)} / {nombre(p.followers_cibles)}</span>
+            <span className="discret">{p.progression == null ? A_COMPLETER : pourcentage(p.progression)}</span>
+            <span className="discret">{p.followers_actuels == null ? A_COMPLETER : nombre(p.followers_actuels)} / {nombre(p.followers_cibles)}</span>
           </div>
         </div>
         <div className="chiffres-duo">
-          <span>Engagement <strong>{r?.engagement == null ? INDISPONIBLE : tauxEng(r.engagement)}</strong></span>
+          <span>Engagement <strong>{r?.engagement == null ? A_COMPLETER : tauxEng(r.engagement)}</strong></span>
           <span>Score <strong>{r?.score == null ? A_COMPLETER : `${r.score}/100`}</strong></span>
         </div>
         <span className="discret">{acces}</span>

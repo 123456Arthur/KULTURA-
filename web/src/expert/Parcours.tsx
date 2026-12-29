@@ -2,7 +2,7 @@
 // le curseur sur la position actuelle et l’échéance. Une valeur absente reste « À compléter »
 // ou « Donnée indisponible ».
 import type { ReactNode } from 'react';
-import { A_COMPLETER, INDISPONIBLE, TZ, nombre } from '../api';
+import { A_COMPLETER, TZ, nombre } from '../api';
 
 export type ObjectifParcours = {
   actuel: number | null;
@@ -40,7 +40,7 @@ export function Parcours({ objectif: o }: { objectif: ObjectifParcours }) {
   if (sansCible) {
     suite = <>Cible : <strong>{A_COMPLETER}</strong></>;
   } else if (sansAbonnes) {
-    suite = <>Abonnés : <strong>{INDISPONIBLE}</strong></>;
+    suite = <>Abonnés : <strong>{A_COMPLETER}</strong></>;
   } else if (prochain) {
     suite = (
       <>

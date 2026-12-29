@@ -1,0 +1,68 @@
+/*
+ * Mouvement : une séquence d’entrée par écran, des barres de progression qui se remplissent comme une course,
+ * des cartes qui arrivent en cascade. Seules les propriétés transform et opacity sont animées, pour rester
+ * fluide sur téléphone. Le réglage « réduire les animations » (styles.css) coupe tout ce fichier.
+ */
+
+@keyframes course-remplie {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes apparait {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes arrivee-carte {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Barres de progression : le remplissage part de la gauche, le repère apparaît à l’arrivée. */
+.tb-piste-plein {
+  transform-origin: left center;
+  animation: course-remplie 1.1s cubic-bezier(0.22, 0.8, 0.2, 1) both;
+}
+
+.tb-piste-tete {
+  animation: apparait 0.4s ease 0.9s both;
+}
+
+/* Cartes en cascade : les douze premières seulement, pour que les longues listes restent fluides. */
+.tb-kpis > *,
+.galerie > *,
+.classement > *,
+.grille > * {
+  animation: arrivee-carte 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(n + 13) { animation: none; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(2) { animation-delay: 60ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(3) { animation-delay: 120ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(4) { animation-delay: 180ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(5) { animation-delay: 240ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(6) { animation-delay: 300ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(7) { animation-delay: 360ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(8) { animation-delay: 420ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(9) { animation-delay: 480ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(10) { animation-delay: 540ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(11) { animation-delay: 600ms; }
+:is(.tb-kpis, .galerie, .classement, .grille) > :nth-child(12) { animation-delay: 660ms; }
+
+/* Une longue galerie ne dessine que ce qui est à l’écran : défilement plus souple. */
+.galerie > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+
+/* Retour tactile sur les boutons : une légère pression, sans saut de mise en page. */
+.secondaire:not(:disabled),
+.chip {
+  transition: transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.secondaire:not(:disabled):active,
+button.chip:active {
+  transform: scale(0.97);
+}

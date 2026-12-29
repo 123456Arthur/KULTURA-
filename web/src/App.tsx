@@ -1,21 +1,25 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
 import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
 import ReinitialiserMotDePasse from './pages/ReinitialiserMotDePasse';
-import Global from './pages/Global';
-import PagesListe from './pages/PagesListe';
-import PageDetail from './pages/PageDetail';
-import Publications from './pages/Publications';
-import Top from './pages/Top';
-import Idees from './pages/Idees';
-import Concurrents from './pages/Concurrents';
-import Alertes from './pages/Alertes';
-import Reglages from './pages/Reglages';
-import Coach from './pages/Coach';
-import Agents from './pages/Agents';
-import Studio from './pages/Studio';
+import { Chargement } from './ui';
+import { LimiteErreurEcran } from './ErreurRoute';
+
+// Chaque écran se charge à sa première visite : le premier affichage est plus léger et plus rapide.
+const Global = lazy(() => import('./pages/Global'));
+const PagesListe = lazy(() => import('./pages/PagesListe'));
+const PageDetail = lazy(() => import('./pages/PageDetail'));
+const Publications = lazy(() => import('./pages/Publications'));
+const Top = lazy(() => import('./pages/Top'));
+const Idees = lazy(() => import('./pages/Idees'));
+const Concurrents = lazy(() => import('./pages/Concurrents'));
+const Alertes = lazy(() => import('./pages/Alertes'));
+const Reglages = lazy(() => import('./pages/Reglages'));
+const Coach = lazy(() => import('./pages/Coach'));
+const Agents = lazy(() => import('./pages/Agents'));
+const Studio = lazy(() => import('./pages/Studio'));
 import { EcranChangementMotDePasse } from './pages/MonCompte';
 
 function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDeconnecte: () => void }) {
@@ -69,22 +73,27 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
         </div>
       </nav>
       <main className="contenu">
-        <Routes>
-          <Route path="/" element={<Global />} />
-          <Route path="/pages" element={<PagesListe />} />
-          <Route path="/pages/:code" element={<PageDetail role={role} />} />
-          <Route path="/publications" element={<Publications />} />
-          <Route path="/coach" element={<Coach />} />
-          <Route path="/agents" element={<Agents />} />
-          <Route path="/studio" element={<Studio />} />
-          <Route path="/classement" element={<Top />} />
-          <Route path="/idees" element={<Idees role={role} />} />
-          <Route path="/concurrents" element={<Concurrents />} />
-          <Route path="/alertes" element={<Alertes role={role} />} />
-          <Route path="/reglages" element={<Reglages role={role} moi={session} />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <LimiteErreurEcran key={pathname}>
+        <Suspense fallback={<Chargement n={4} />}>
+          <Routes>
+            <Route path="/" element={<Global />} />
+            <Route path="/pages" element={<PagesListe />} />
+            <Route path="/pages/:code" element={<PageDetail role={role} />} />
+            <Route path="/publications" element={<Publications />} />
+            <Route path="/coach" element={<Coach />} />
+            <Route path="/agents" element={<Agents />} />
+            <Route path="/studio" element={<Studio />} />
+            <Route path="/classement" element={<Top />} />
+            <Route path="/idees" element={<Idees role={role} />} />
+            <Route path="/concurrents" element={<Concurrents />} />
+            <Route path="/alertes" element={<Alertes role={role} />} />
+            <Route path="/reglages" element={<Reglages role={role} moi={session} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+        </LimiteErreurEcran>
       </main>
+      <footer className="mention-droits">Pilotage des réseaux · application privée · tous droits réservés</footer>
     </div>
   );
 }

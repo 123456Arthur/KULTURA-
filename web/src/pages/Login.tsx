@@ -136,6 +136,7 @@ export default function Login({
           </button>
         )}
       </form>
+      <footer className="mention-droits">Pilotage des réseaux · application privée · tous droits réservés</footer>
     </div>
   );
 }

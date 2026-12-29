@@ -3,7 +3,7 @@ import { Download, FileSpreadsheet, Save } from 'lucide-react';
 import { A_COMPLETER, api, nombre, type SessionUtilisateur } from '../api';
 import { Avatar, BoutonFichier, Erreur, Statut, useDonnees } from '../ui';
 import { MonCompte } from './MonCompte';
-import { GestionComptes, JournalSecurite } from './GestionComptes';
+import { GestionComptes, JournalSecurite, TentativesSuspectes } from './GestionComptes';
 
 type PageReglages = {
   code: string;
@@ -51,7 +51,7 @@ function LigneReglages({ page, admin, onEnregistre }: { page: PageReglages; admi
         <div className="titre">
           <strong>{page.nom}</strong>
           <p>
-            {page.domaine ?? A_COMPLETER} · Abonnés : {page.followers_actuels === null ? 'Donnée indisponible' : nombre(page.followers_actuels)} / {nombre(page.followers_cibles)}
+            {page.domaine ?? A_COMPLETER} · Abonnés : {page.followers_actuels === null ? A_COMPLETER : nombre(page.followers_actuels)} / {nombre(page.followers_cibles)}
           </p>
         </div>
         <Statut valeur={page.statut_objectif} />
@@ -196,7 +196,7 @@ export default function Reglages({ role, moi }: { role: string; moi: SessionUtil
         <div className="carte" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
           <BoutonFichier chemin="/exports/pilotage.xlsx" nom="pilotage-reseaux.xlsx" libelle="Télécharger le tableau Excel complet" icone={<FileSpreadsheet />} />
           <BoutonFichier chemin="/exports/publications.csv" nom="publications.csv" libelle="Publications (CSV)" icone={<Download />} secondaire />
-          <span className="discret">Les valeurs non collectées sont écrites « Donnée indisponible », jamais 0.</span>
+          <span className="discret">Une donnée pas encore collectée s’écrit « À compléter ». Une donnée que Meta ne fournit pas s’écrit « Donnée indisponible ». Jamais 0.</span>
         </div>
       </section>
       {admin && (
@@ -221,12 +221,15 @@ export default function Reglages({ role, moi }: { role: string; moi: SessionUtil
               <GestionComptes moi={moi} />
             </div>
           </section>
-          <section className="section">
-            <div className="section-entete"><h2>Journal de sécurité</h2></div>
-            <div className="carte">
-              <JournalSecurite />
-            </div>
-          </section>
+          {admin && (
+            <section className="section">
+              <div className="section-entete"><h2>Journal de sécurité</h2></div>
+              <div className="carte">
+                <JournalSecurite />
+                <TentativesSuspectes />
+              </div>
+            </section>
+          )}
         </>
       )}
       <section className="section">

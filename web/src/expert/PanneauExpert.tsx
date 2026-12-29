@@ -49,7 +49,7 @@ const etiquette = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', timeZone: TZ });
 const dateLongue = (iso: string | null) =>
   iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }) : A_COMPLETER;
-const rythme = (v: number | null) => (v === null ? INDISPONIBLE : `${v.toFixed(1).replace('.', ',')} / jour`);
+const rythme = (v: number | null) => (v === null ? A_COMPLETER : `${v.toFixed(1).replace('.', ',')} / jour`);
 const decimal = (v: number | null) => (v === null ? INDISPONIBLE : v.toFixed(1).replace('.', ','));
 
 const ICONES: Record<Insight['niveau'], ReactNode> = {
@@ -144,13 +144,13 @@ function CarteObjectif({ x }: { x: Expert }) {
     <div className="carte expert-objectif" style={palette(x.page.code)}>
       <div className="anneau-zone">
         <svg viewBox="0 0 120 120" className="anneau" role="img"
-          aria-label={`Progression vers la cible : ${o.progression === null ? INDISPONIBLE : pourcentage(o.progression)}`}>
+          aria-label={`Progression vers la cible : ${o.progression === null ? A_COMPLETER : pourcentage(o.progression)}`}>
           <circle cx="60" cy="60" r="54" className="anneau-fond" />
           <circle cx="60" cy="60" r="54" className="anneau-arc"
             strokeDasharray={circonference} strokeDashoffset={circonference * (1 - p / 100)} />
         </svg>
         <div className="anneau-texte">
-          <strong>{o.progression === null ? INDISPONIBLE : pourcentage(o.progression)}</strong>
+          <strong>{o.progression === null ? A_COMPLETER : pourcentage(o.progression)}</strong>
           <span>vers la cible</span>
         </div>
       </div>
@@ -159,7 +159,7 @@ function CarteObjectif({ x }: { x: Expert }) {
         <div className="expert-badges"><Statut valeur={statut} /></div>
         <div className="expert-chiffres">
           <Stat libelle="Abonnés" valeur={nombre(o.actuel)} />
-          <Stat libelle="Restant" valeur={o.restant === null ? INDISPONIBLE : nombre(o.restant)} />
+          <Stat libelle="Restant" valeur={o.restant === null ? A_COMPLETER : nombre(o.restant)} />
           <Stat libelle="Jours restants" valeur={o.joursRestants === null ? A_COMPLETER : nombre(o.joursRestants)} />
           <Stat libelle="Échéance" valeur={dateLongue(o.dateCible)} court />
         </div>
@@ -359,7 +359,7 @@ function Top({ x }: { x: Expert }) {
         <li key={t.publication.id} className="top-ligne">
           <span className="top-rang">#{t.rang}</span>
           <div className="top-vignette">
-            <ImagePublication src={sourceImage({ id: t.publication.id, a_photo: t.publication.aPhoto, media_url: t.publication.imageUrl })} code={x.page.code} />
+            <ImagePublication src={sourceImage({ id: t.publication.id, a_photo: t.publication.aPhoto })} code={x.page.code} />
           </div>
           <div className="top-corps">
             <div className="pastilles">
@@ -401,7 +401,7 @@ function Qualite({ q }: { q: Expert['qualite'] }) {
             <li key={libelle}>
               <div className="rythme-entete">
                 <span>{libelle}</span>
-                <strong>{total > 0 ? `${nombre(bon)} / ${nombre(total)}` : INDISPONIBLE}</strong>
+                <strong>{total > 0 ? `${nombre(bon)} / ${nombre(total)}` : A_COMPLETER}</strong>
               </div>
               <div className="barre"><span style={{ width: `${pct}%` }} /></div>
               <div className="discret mini">{aide}</div>

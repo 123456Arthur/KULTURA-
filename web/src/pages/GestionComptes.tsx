@@ -361,3 +361,34 @@ export function JournalSecurite() {
     </div>
   );
 }
+
+type PiegesResume = {
+  semaine: { tentatives: number; adresses: number };
+  derniers: { cree_le: string; chemin: string; ip: string | null }[];
+};
+
+/** Tentatives repérées par les pièges : fichiers secrets, code, sauvegardes, outils d'administration. */
+export function TentativesSuspectes() {
+  const pieges = useDonnees<PiegesResume>('/securite/pieges');
+  if (pieges.erreur) return <Erreur texte={pieges.erreur} />;
+  if (pieges.donnees === null) return <Chargement n={1} />;
+  const { semaine, derniers } = pieges.donnees;
+  return (
+    <div className="pieges">
+      <p className="discret">
+        {semaine.tentatives === 0
+          ? 'Aucune tentative suspecte cette semaine.'
+          : `${semaine.tentatives} tentative${semaine.tentatives > 1 ? 's' : ''} sur 7 jours, depuis ${semaine.adresses} adresse${semaine.adresses > 1 ? 's' : ''}.`}
+      </p>
+      {derniers.map((t, i) => (
+        <div key={i} className="journal-ligne">
+          <span className="discret">{dateLocale(t.cree_le)}</span>
+          <span>
+            <strong>{t.chemin}</strong>
+          </span>
+          <span className="discret">{t.ip ?? 'Adresse inconnue'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

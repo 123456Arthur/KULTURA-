@@ -80,10 +80,10 @@ describe('coach : notation d’un brouillon', () => {
 });
 
 describe('plan de la semaine', () => {
-  it('reste indisponible sans données, dans l’ordre des quatre points', () => {
+  it('reste à compléter sans données, dans l’ordre des quatre points', () => {
     const plan = planDeLaSemaine(PLAN_VIDE);
     expect(plan.map((e) => e.id)).toEqual(['abonnes', 'regularite', 'creneaux', 'format']);
-    expect(plan.every((e) => e.etat === 'indisponible')).toBe(true);
+    expect(plan.every((e) => e.etat === 'a_completer')).toBe(true);
   });
 
   it('chiffre le rythme hebdomadaire quand l’objectif est en retard', () => {

@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowUpRight, CheckCheck, Clock, Heart, MessageCircle, Share2, Sparkles, Trophy } from 'lucide-react';
 import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, pourcentage, tauxEng } from '../api';
+import { estEnAttente, libelleManquant } from '../lib/mesure';
+import { useCompteur } from '../lib/compteur';
 import type { PageCarte } from '../CartePage';
 import { Avatar, Chargement, Erreur, Photo, Statut, Vide, depuisJours, useDonnees } from '../ui';
-import { LIBELLES } from './Alertes';
+import { LIBELLES } from '../lib/alertes-libelles';
 
 type Periode = 7 | 30 | 90;
 
@@ -17,7 +19,7 @@ type LigneGlobale = {
 };
 
 type Global = {
-  totaux: { pages: number; abonnes: number | null; publications: number };
+  totaux: { pages: number; pagesAvecAbonnes: number; abonnes: number | null; publications: number };
   pages: LigneGlobale[];
 };
 
@@ -35,6 +37,8 @@ type Publication = {
   comments: number | null;
   shares: number | null;
   engagement_rate: number | string | null;
+  capture_status?: string | null;
+  capture_due_at?: string | null;
 };
 
 type Top = {
@@ -59,24 +63,23 @@ type Alerte = {
   page_code: string | null;
 };
 
-const HEURES_MESURE = 36;
-const MS_HEURE = 3_600_000;
 /** Les « publications fortes » sont des informations : elles figurent dans le classement, pas dans les points d’attention. */
 const TYPES_SANS_ATTENTION = new Set(['publication_forte']);
-
-function valeurOuIndispo(v: number | string | null | undefined): string {
-  return v === null || v === undefined ? INDISPONIBLE : nombre(v);
-}
 
 function engagementTexte(v: number | string | null | undefined): string {
   return v === null || v === undefined ? INDISPONIBLE : tauxEng(v);
 }
 
-/** Heures restantes avant la mesure à 36 h, tant qu’une publication n’a encore aucun chiffre. */
+/**
+ * Texte affiché tant qu’une publication n’a encore aucun chiffre : « Mesure prévue le 29/12 18:56 ».
+ * Null une fois mesurée : une valeur absente alors est « Donnée indisponible », jamais « À compléter ».
+ */
 function mesureEnAttente(p: Publication, maintenant: number): string | null {
   if (p.likes !== null || p.engagement_rate !== null) return null;
-  const reste = Math.ceil((new Date(p.published_at).getTime() + HEURES_MESURE * MS_HEURE - maintenant) / MS_HEURE);
-  return reste > 0 ? `Mesure à 36 h : dans ${reste} h` : null;
+  if (p.capture_status === 'echec_definitif') return 'Mesure non réalisée';
+  if (!estEnAttente(p.capture_status)) return null;
+  const libelle = libelleManquant({ statut: p.capture_status, echeance: p.capture_due_at, maintenant: new Date(maintenant) });
+  return `Mesure ${libelle.charAt(0).toLowerCase()}${libelle.slice(1)}`;
 }
 
 /** Piste de progression façon course : plein dégradé vert, or, terracotta, et un repère à la position atteinte. */
@@ -90,18 +93,22 @@ function Piste({ valeur, libelle }: { valeur: number | null; libelle: string }) 
   );
 }
 
-function CarteChiffre({ libelle, valeur, detail, teinte, progression }: {
+function CarteChiffre({ libelle, valeur, brut, detail, teinte, progression }: {
   libelle: string;
   valeur: string | null;
+  /** Valeur numérique : le chiffre monte jusqu’à sa cible. Sans elle, la valeur texte s’affiche telle quelle. */
+  brut?: number | null;
   detail: string;
   teinte: 'vert' | 'rouge' | 'or';
   progression?: number | null;
 }) {
-  const indisponible = valeur === null || valeur === INDISPONIBLE;
+  const compte = useCompteur(brut ?? null);
+  const texte = brut === undefined || brut === null ? valeur : nombre(compte ?? 0);
+  const indisponible = texte === null || texte === INDISPONIBLE;
   return (
     <article className={`tb-kpi tb-teinte-${teinte}`}>
       <span className="tb-libelle">{libelle}</span>
-      <span className={`tb-valeur${indisponible ? ' indisponible' : ''}`}>{valeur ?? INDISPONIBLE}</span>
+      <span className={`tb-valeur${indisponible ? ' indisponible' : ''}`}>{texte ?? A_COMPLETER}</span>
       {progression !== undefined && <Piste valeur={progression} libelle={libelle} />}
       <span className="tb-detail">{detail}</span>
     </article>
@@ -110,7 +117,9 @@ function CarteChiffre({ libelle, valeur, detail, teinte, progression }: {
 
 function CartePublication({ p, maintenant }: { p: Publication; maintenant: number }) {
   const attente = mesureEnAttente(p, maintenant);
-  const photo = p.a_photo ? `/api/medias/posts/${p.id}` : p.media_url;
+  const manquant = attente ? A_COMPLETER : INDISPONIBLE;
+  const stat = (v: number | null) => (v === null ? manquant : nombre(v));
+  const photo = p.a_photo ? `/api/medias/posts/${p.id}` : null;
   const contenu = (
     <>
       <Photo src={photo} code={p.page_code} className="tb-pub-photo" />
@@ -122,9 +131,9 @@ function CartePublication({ p, maintenant }: { p: Publication; maintenant: numbe
         <span className="tb-pub-date">{dateLocale(p.published_at)}</span>
         <p className="tb-pub-texte">{p.caption?.trim() ? p.caption : A_COMPLETER}</p>
         <div className="tb-pub-stats">
-          <span title="Réactions"><Heart aria-hidden="true" /> {valeurOuIndispo(p.likes)}</span>
-          <span title="Commentaires"><MessageCircle aria-hidden="true" /> {valeurOuIndispo(p.comments)}</span>
-          <span title="Partages"><Share2 aria-hidden="true" /> {valeurOuIndispo(p.shares)}</span>
+          <span title="Réactions"><Heart aria-hidden="true" /> {stat(p.likes)}</span>
+          <span title="Commentaires"><MessageCircle aria-hidden="true" /> {stat(p.comments)}</span>
+          <span title="Partages"><Share2 aria-hidden="true" /> {stat(p.shares)}</span>
         </div>
         {attente
           ? <span className="tb-pub-attente">{attente}</span>
@@ -138,7 +147,7 @@ function CartePublication({ p, maintenant }: { p: Publication; maintenant: numbe
 }
 
 function CarteTop({ t, rang }: { t: Top; rang: number }) {
-  const photo = t.a_photo ? `/api/medias/posts/${t.id}` : t.media_url;
+  const photo = t.a_photo ? `/api/medias/posts/${t.id}` : null;
   return (
     <article className={`tb-top tb-top-${rang}`}>
       <Photo src={photo} code={t.page_code} className="tb-top-photo">
@@ -235,13 +244,15 @@ export default function Global() {
             <CarteChiffre
               libelle="Abonnés"
               valeur={totaux.abonnes === null ? null : nombre(totaux.abonnes)}
-              detail={cibleAvecDonnees > 0 ? `Objectif total : ${nombre(cibleAvecDonnees)}` : A_COMPLETER}
+              brut={totaux.abonnes}
+              detail={`${cibleAvecDonnees > 0 ? `Objectif total : ${nombre(cibleAvecDonnees)}` : A_COMPLETER}${totaux.pagesAvecAbonnes < totaux.pages ? ` · ${totaux.pagesAvecAbonnes} page${totaux.pagesAvecAbonnes > 1 ? 's' : ''} sur ${totaux.pages}` : ''}`}
               teinte="vert"
               progression={progressionGlobale}
             />
             <CarteChiffre
               libelle="Publications"
               valeur={nombre(totaux.publications)}
+              brut={totaux.publications}
               detail={`Sur les ${jours} derniers jours`}
               teinte="rouge"
             />
@@ -254,6 +265,7 @@ export default function Global() {
             <CarteChiffre
               libelle="À mesurer"
               valeur={aMesurer === null ? null : nombre(aMesurer)}
+              brut={aMesurer}
               detail="Mesurées automatiquement 36 h après publication"
               teinte="vert"
             />
@@ -294,14 +306,14 @@ export default function Global() {
                             <>
                               <Piste valeur={p.progression} libelle={p.nom} />
                               <span className="tb-chiffres">
-                                <span>{pourcentage(p.progression)}</span>
-                                <span>{nombre(p.followers_actuels)} / {nombre(p.followers_cibles)}</span>
+                                <span>{p.progression == null ? A_COMPLETER : pourcentage(p.progression)}</span>
+                                <span>{p.followers_actuels == null ? A_COMPLETER : nombre(p.followers_actuels)} / {nombre(p.followers_cibles)}</span>
                               </span>
                             </>
                           )}
                         </span>
                         <span className="tb-metriques">
-                          <span><small>Engagement</small><strong className={g?.engagement == null ? 'indisponible' : undefined}>{g?.engagement == null ? INDISPONIBLE : tauxEng(g.engagement)}</strong></span>
+                          <span><small>Engagement</small><strong className={g?.engagement == null ? 'indisponible' : undefined}>{g?.engagement == null ? A_COMPLETER : tauxEng(g.engagement)}</strong></span>
                           <span><small>Score</small><strong className={g?.score == null ? 'indisponible' : undefined}>{g?.score == null ? A_COMPLETER : `${g.score}/100`}</strong></span>
                         </span>
                         <Statut valeur={p.statut_objectif} />

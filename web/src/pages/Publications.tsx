@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { depuisJours } from '../ui';
 import { BoutonFichier, Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
@@ -18,6 +18,8 @@ const FENETRES: { jours: number; libelle: string }[] = [
   { jours: 90, libelle: '90 derniers jours' },
   { jours: 0, libelle: 'Tout' },
 ];
+/** Nombre de publications affichées d’un coup : la liste reste fluide, « Afficher plus » ajoute la suite. */
+const PAGE_TAILLE = 48;
 
 export default function Publications() {
   const pages = useDonnees<PageCarte[]>('/pages');
@@ -51,6 +53,12 @@ export default function Publications() {
 
   const posts = useDonnees<Publication[]>(chemin);
   const donnees = posts.donnees;
+  const [affichees, setAffichees] = useState(PAGE_TAILLE);
+  const compteur = useRef<HTMLParagraphElement>(null);
+  // Un nouveau filtre repart de la première page de résultats.
+  useEffect(() => {
+    setAffichees(PAGE_TAILLE);
+  }, [chemin]);
 
   return (
     <>
@@ -111,9 +119,25 @@ export default function Publications() {
         </Vide>
       )}
       {donnees && donnees.length > 0 && (
-        <div className="galerie">
-          {donnees.map((p) => <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />)}
-        </div>
+        <>
+          <p ref={compteur} tabIndex={-1} className="discret" style={{ margin: '0 0 12px' }} aria-live="polite">
+            {Math.min(affichees, donnees.length).toLocaleString('fr-FR')} sur {donnees.length.toLocaleString('fr-FR')} publication{donnees.length > 1 ? 's' : ''}
+          </p>
+          <div className="galerie">
+            {donnees.slice(0, affichees).map((p) => <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />)}
+          </div>
+          {donnees.length > affichees && (
+            <div className="ligne-action">
+              <button type="button" className="secondaire" onClick={() => {
+                  setAffichees((n) => n + PAGE_TAILLE);
+                  // Dernier lot : le bouton disparaît, le focus passe au compteur pour que la lecture au clavier ne se perde pas.
+                  if (donnees.length <= affichees + PAGE_TAILLE) compteur.current?.focus();
+                }}>
+                Afficher {Math.min(PAGE_TAILLE, donnees.length - affichees)} de plus · {(donnees.length - affichees).toLocaleString('fr-FR')} restante{donnees.length - affichees > 1 ? 's' : ''}
+              </button>
+            </div>
+          )}
+        </>
       )}
       {ouverte && <FenetrePublication p={ouverte} fermer={() => setOuverte(null)} onAjoutee={() => posts.recharger()} onActualisee={() => posts.recharger()} />}
     </>

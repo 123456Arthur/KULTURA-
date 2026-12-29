@@ -49,7 +49,7 @@ export function Photo({ src, code, className = '', children }: {
   return (
     <div className={`fond ${className}`.trim()} style={palette(code)}>
       {avecImage ? (
-        <img src={src ?? undefined} alt="" loading="lazy" onError={() => setEchec(true)} />
+        <img src={src ?? undefined} alt="" loading="lazy" decoding="async" onError={() => setEchec(true)} />
       ) : (
         <div className="sans-photo"><ImageOff /><span>Photo à venir</span></div>
       )}

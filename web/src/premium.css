@@ -1293,3 +1293,21 @@ canvas {
   background: rgba(224, 168, 63, 0.18);
   box-shadow: inset 3px 0 0 #e0a83f;
 }
+
+.mention-droits { margin: 36px auto 16px; padding: 0 16px; text-align: center; font-size: 0.78rem; color: var(--discret); letter-spacing: 0.02em; }
+
+/* Animations : discrètes, à chaque changement de page. Désactivées si la personne réduit les animations. */
+@keyframes entree-page {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.contenu > * { animation: entree-page 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+/* Transition complète : la levée au survol (transform) doit s’animer aussi. */
+.carte { transition: transform 0.35s var(--ease-premium), box-shadow 0.35s var(--ease-premium), border-color 0.25s ease; }
+.carte:hover { box-shadow: 0 6px 20px rgba(31, 92, 70, 0.08); }
+/* Écran qui ne se charge pas (voir ErreurRoute.tsx). */
+.erreur-ecran { display: grid; gap: 12px; justify-items: start; max-width: 520px; margin: 48px auto; }
+.erreur-ecran > svg { width: 28px; height: 28px; color: var(--rouge); }
+@media (prefers-reduced-motion: reduce) {
+  .contenu > *, .carte { animation: none !important; transition: none !important; }
+}

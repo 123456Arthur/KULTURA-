@@ -5,15 +5,23 @@ import { progressionAbonnes, scorePage, scoreRelatif } from './calculs';
 
 export async function calculerTableauGlobal(debut: Date, fin: Date) {
   const { rows } = await db().query(
-    `SELECT pg.code, pg.nom, pg.followers_cibles,
+    `-- Une mesure par publication : la mesure à 36 h l’emporte sur l’import, une publication n’est jamais comptée deux fois.
+     WITH mesure AS (
+       SELECT DISTINCT ON (m.post_id) m.post_id, m.likes, m.comments, m.shares, m.reach, m.engagement_rate
+         FROM metric_snapshots m
+        WHERE m.type_capture IN ('J+36h', 'import')
+        ORDER BY m.post_id, CASE WHEN m.type_capture = 'J+36h' THEN 0 ELSE 1 END
+     )
+     SELECT pg.code, pg.nom, pg.followers_cibles,
             (SELECT followers FROM page_follower_snapshots s WHERE s.page_id = pg.id ORDER BY captured_at DESC LIMIT 1) AS followers_actuels,
             COUNT(p.id) AS publications,
-            COUNT(m.id) AS captures,
-            SUM(m.likes) AS likes, SUM(m.comments) AS comments, SUM(m.shares) AS shares,
-            SUM(m.reach) AS reach, AVG(m.engagement_rate) AS engagement_moyen
+            COUNT(mesure.post_id) AS captures,
+            COUNT(mesure.reach) AS captures_portee,
+            SUM(mesure.likes) AS likes, SUM(mesure.comments) AS comments, SUM(mesure.shares) AS shares,
+            SUM(mesure.reach) AS reach, AVG(mesure.engagement_rate) AS engagement_moyen
        FROM pages pg
        LEFT JOIN posts p ON p.page_id = pg.id AND p.published_at BETWEEN $1 AND $2
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+       LEFT JOIN mesure ON mesure.post_id = p.id
       WHERE lower(pg.code) <> 'btc'
       GROUP BY pg.id, pg.code, pg.nom, pg.followers_cibles
       ORDER BY pg.nom`,
@@ -27,7 +35,8 @@ export async function calculerTableauGlobal(debut: Date, fin: Date) {
   });
 
   const meilleurEng = Math.max(0, ...comparaisons.map((c) => c.engagement ?? 0)) || null;
-  const reachMoyenDe = (c: any) => (c.reach !== null && Number(c.captures) > 0 ? Number(c.reach) / Number(c.captures) : null);
+  // Moyenne sur les seules mesures qui ont une portée : une mesure sans portée ne compte pas comme 0.
+  const reachMoyenDe = (c: any) => (c.reach !== null && Number(c.captures_portee) > 0 ? Number(c.reach) / Number(c.captures_portee) : null);
   const meilleurReach = Math.max(0, ...comparaisons.map((c) => reachMoyenDe(c) ?? 0)) || null;
 
   const pages = comparaisons.map((c) => {
@@ -48,6 +57,7 @@ export async function calculerTableauGlobal(debut: Date, fin: Date) {
   return {
     totaux: {
       pages: rows.length,
+      pagesAvecAbonnes: rows.filter((r) => r.followers_actuels !== null).length,
       abonnes: rows.some((r) => r.followers_actuels !== null)
         ? rows.reduce((s, r) => s + Number(r.followers_actuels ?? 0), 0) : null,
       publications: rows.reduce((s, r) => s + Number(r.publications), 0),
