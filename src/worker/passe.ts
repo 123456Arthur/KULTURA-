@@ -1,4 +1,5 @@
-// Une passe de collecte : identifiants, publications, abonnés (au plus toutes les 6 h), photos, lot de captures.
+// Une passe de collecte : identifiants, publications, abonnés (au plus toutes les 6 h), puis le travail en retard
+// (photos, mesures, portées) enchaîné pendant au plus 11 minutes.
 // Déclenchée par le planificateur via l'API, ou en ligne de commande (tick). Les jobs restent en base :
 // une passe en retard ou interrompue ne fait perdre aucune capture.
 import { db } from '../lib/db';
@@ -9,8 +10,17 @@ import { marquerPasseReussie } from '../lib/sante';
 import { synchroniserAlertes } from '../lib/alertes';
 import { reprendreInsightsManquants } from './insights';
 import { actualiserPublications } from './actualisation';
+import { vidangerPhotos, vidangerReprises } from './drainage';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
+/**
+ * Durée maximale d'une passe. Le service gratuit se met en veille après 15 minutes sans appel entrant :
+ * une passe reste sous ce seuil, et la suivante reprend exactement là où la précédente s'est arrêtée.
+ */
+export const BUDGET_PASSE_MS = 11 * 60 * 1000;
+/** Temps réservé aux photos ; les captures prennent ensuite le reste, sauf les 2 dernières minutes. */
+const DUREE_PHOTOS_MS = 4 * 60 * 1000;
+const RESERVE_FIN_MS = 2 * 60 * 1000;
 
 export interface ResultatPasse {
   terminee_a: string;
@@ -32,6 +42,7 @@ async function essayer<T>(nom: string, etape: () => Promise<T>): Promise<T | und
 
 export async function passeDeCollecte(): Promise<ResultatPasse> {
   const debut = Date.now();
+  const fin = debut + BUDGET_PASSE_MS;
   // Identifiants : d'abord ceux à trouver, puis vérification de chaque identifiant enregistré contre son jeton.
   const identifiants = [
     ...((await essayer('identifiants', resoudreIdentifiantsManquants)) ?? []),
@@ -53,15 +64,26 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   const abonnesMisAJour = Date.now() - dernier >= SIX_HEURES_MS;
   if (abonnesMisAJour) await essayer('abonnes', snapshotAbonnes);
 
-  const photos = (await essayer('photos', cacherPhotos)) ?? null;
-  await essayer('captures', () => traiterJusquaVide(150 * 1000));
-  // Portées et vues absentes des captures faites avant la correction : un petit lot relu à chaque passe.
-  await essayer('insights', () => reprendreInsightsManquants());
+  // Travail en retard : photos, puis mesures, puis portées. Chaque étape enchaîne ses lots jusqu'à épuisement
+  // ou jusqu'à son échéance, au lieu d'un seul petit lot par passe.
+  const photos = (await essayer('photos', () => vidangerPhotos(Math.min(debut + DUREE_PHOTOS_MS, fin), () => cacherPhotos()))) ?? null;
+  const captures = await essayer('captures', () => traiterJusquaVide(Math.max(0, fin - RESERVE_FIN_MS - Date.now())));
+  // Portées et vues absentes des captures faites avant la correction : reprises jusqu'à l'échéance.
+  const reprises = await essayer('insights', () => vidangerReprises(fin, () => reprendreInsightsManquants()));
   // Mesures des publications dont le délai est écoulé : budgetées par heure, voir worker/actualisation.ts.
   await essayer('actualisation', () => actualiserPublications());
   if (publicationsLues) await essayer('sante', () => marquerPasseReussie(new Date()));
   // Alertes recalculées à chaque passe : elles restent à jour même si personne n’ouvre l’application.
   await essayer('alertes', () => synchroniserAlertes(new Date()));
+  console.log(
+    JSON.stringify({
+      etape: 'passe',
+      duree_s: Math.round((Date.now() - debut) / 1000),
+      photos,
+      captures: captures ?? 0,
+      reprises: reprises ?? null,
+    }),
+  );
 
   return {
     terminee_a: new Date().toISOString(),
