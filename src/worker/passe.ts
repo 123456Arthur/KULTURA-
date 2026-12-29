@@ -11,6 +11,7 @@ import { synchroniserAlertes } from '../lib/alertes';
 import { reprendreInsightsManquants } from './insights';
 import { actualiserPublications } from './actualisation';
 import { vidangerPhotos, vidangerReprises } from './drainage';
+import { completerHistoriqueAbonnes } from './historique-abonnes';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
 /**
@@ -63,6 +64,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   const dernier = rows[0]?.dernier ? new Date(rows[0].dernier).getTime() : 0;
   const abonnesMisAJour = Date.now() - dernier >= SIX_HEURES_MS;
   if (abonnesMisAJour) await essayer('abonnes', snapshotAbonnes);
+  // Historique des abonnés depuis le 1er novembre : seulement pour les pages qui n'en ont pas encore.
+  await essayer('historique-abonnes', () => completerHistoriqueAbonnes());
 
   // Travail en retard : photos, puis mesures, puis portées. Chaque étape enchaîne ses lots jusqu'à épuisement
   // ou jusqu'à son échéance, au lieu d'un seul petit lot par passe.

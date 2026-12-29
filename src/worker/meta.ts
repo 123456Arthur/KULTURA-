@@ -176,6 +176,34 @@ export async function lireAbonnes(pageId: string, token: string): Promise<number
 }
 
 /**
+ * Abonnés jour par jour (métrique page_fans : nombre de « j'aime » de la page à la fin de chaque jour).
+ * Une valeur ou une date illisible est ignorée, jamais remplacée par 0.
+ */
+export async function lireAbonnesParJour(
+  pageId: string,
+  token: string,
+  depuis: Date,
+  jusqu: Date,
+): Promise<{ date: Date; valeur: number }[]> {
+  const body = await graphGet(`/${pageId}/insights`, token, {
+    metric: 'page_fans',
+    period: 'day',
+    since: depuis.toISOString().slice(0, 10),
+    until: jusqu.toISOString().slice(0, 10),
+  });
+  const valeurs: { value?: unknown; end_time?: unknown }[] = body?.data?.[0]?.values ?? [];
+  const releves: { date: Date; valeur: number }[] = [];
+  for (const v of valeurs) {
+    if (typeof v.value !== 'number' || typeof v.end_time !== 'string') continue;
+    // Meta écrit le fuseau sans deux-points (+0000) : on le normalise pour une lecture fiable partout.
+    const date = new Date(v.end_time.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    if (Number.isNaN(date.getTime())) continue;
+    releves.push({ date, valeur: v.value });
+  }
+  return releves;
+}
+
+/**
  * Métriques d'une publication à l'échéance. J’aime et commentaires absents : null, listés dans
  * donneesIndisponibles. Partages absents d'une lecture réussie : 0 (voir compteursDepuisLecture).
  */
