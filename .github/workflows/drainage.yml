@@ -1,15 +1,15 @@
-# Résorption du retard de collecte : une passe toutes les 13 minutes, pendant plusieurs heures.
-# Chaque passe dure au plus 11 minutes (worker/passe.ts) et enchaîne les photos, mesures et portées en retard.
-# L'intervalle de 13 minutes garde le service gratuit éveillé entre deux passes, sans les superposer.
+# Résorption du retard de collecte : un appel toutes les 5 minutes, pendant plusieurs heures.
+# Chaque passe dure au plus 11 minutes (worker/passe.ts). Un appel reçu pendant une passe répond 409 : rien n'est lancé en double.
+# Les appels rapprochés gardent le service gratuit éveillé pendant la résorption : un intervalle de 13 minutes ne suffisait pas.
 # Lancement manuel : Actions > drainage-reseaux > Run workflow. Une passe déjà en cours répond 409 : rien à faire.
 name: drainage-reseaux
 on:
   workflow_dispatch:
     inputs:
       tours:
-        description: 'Nombre de passes à enchaîner (une toutes les 13 minutes)'
+        description: "Nombre d'appels à enchaîner (un toutes les 5 minutes)"
         required: false
-        default: '12'
+        default: '24'
         type: string
 permissions:
   id-token: write
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 200
     env:
       APP_URL: ${{ vars.APP_URL || 'https://pilotage-reseaux-81vv.onrender.com' }}
-      TOURS: ${{ github.event.inputs.tours || '12' }}
+      TOURS: ${{ github.event.inputs.tours || '24' }}
     steps:
       - name: Enchaîner les passes
         run: |
@@ -43,5 +43,5 @@ jobs:
               200|202|409) ;;
               *) echo "::error::Passe refusée (HTTP $CODE)."; exit 1 ;;
             esac
-            sleep 780
+            sleep 300
           done
