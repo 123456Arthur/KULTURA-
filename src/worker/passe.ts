@@ -12,6 +12,7 @@ import { reprendreInsightsManquants } from './insights';
 import { actualiserPublications } from './actualisation';
 import { vidangerPhotos, vidangerReprises } from './drainage';
 import { completerHistoriqueAbonnes } from './historique-abonnes';
+import { genererIdeesAutomatiques } from '../lib/idees-auto';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
 /**
@@ -77,6 +78,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   await essayer('actualisation', () => actualiserPublications());
   if (publicationsLues) await essayer('sante', () => marquerPasseReussie(new Date()));
   // Alertes recalculées à chaque passe : elles restent à jour même si personne n’ouvre l’application.
+  // L’agent d’idées propose les idées des publications percées, puis les alertes sont mises à jour.
+  await essayer('idees-auto', () => genererIdeesAutomatiques(new Date()));
   await essayer('alertes', () => synchroniserAlertes(new Date()));
   console.log(
     JSON.stringify({

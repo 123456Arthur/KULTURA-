@@ -31,8 +31,11 @@ import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '.
 import { construireClasseurPilotage } from '../lib/export-classeur';
 import { creerCacheExport } from '../lib/export-cache';
 import { enregistrerExpert } from './expert';
-import { synchroniserAlertes } from '../lib/alertes';
-import { analyserPublication, construireReference, type LignePourReference } from '../lib/pourquoi-percee';
+import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
+import { mesurerImage } from '../lib/image-stats';
+import { enregistrerVeille } from './veille';
+import { genererIdeesAutomatiques } from '../lib/idees-auto';
+import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
 import {
   ageEnHeures,
   intervalleActualisationHeures,
@@ -423,6 +426,17 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
     }
   }
 
+  // Image enregistrée, mesurée objectivement (cadrage, lumière, netteté). Une image illisible ne bloque jamais l’analyse.
+  let image: ImageAnalysee | null = null;
+  const media = (await db().query(`SELECT mime, contenu, origine FROM medias WHERE post_id = $1 LIMIT 1`, [id])).rows[0];
+  if (media) {
+    try {
+      image = { stats: await mesurerImage(Buffer.from(media.contenu)), origine: media.origine };
+    } catch (err) {
+      req.log.warn({ err }, 'Image illisible pour l’analyse');
+    }
+  }
+
   const analyse = analyserPublication(
     {
       format: cible.format,
@@ -434,6 +448,7 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
       taux: cible.taux,
     },
     construireReference(references),
+    image,
   );
 
   return {
@@ -457,6 +472,7 @@ app.get('/api/posts/:id/analyse', async (req, reply) => {
       age_heures: ageCible,
       tolerance_heures: ageCible === null ? null : toleranceAgeHeures(ageCible),
     },
+    image: image ? { largeur: image.stats.largeur, hauteur: image.stats.hauteur, origine: image.origine } : null,
   };
 });
 
@@ -588,7 +604,7 @@ app.get('/api/alerts', async (req, reply) => {
        FROM alerts a LEFT JOIN pages pg ON pg.id = a.page_id
       WHERE (pg.code IS NULL OR lower(pg.code) <> 'btc') AND a.statut <> 'resolue'
       ORDER BY a.created_at DESC LIMIT 200`);
-  return rows;
+  return rows.map((r) => ({ ...r, solution: solutionAlerte(r.type) }));
 });
 
 app.patch('/api/alerts/:id', async (req, reply) => {
@@ -609,8 +625,11 @@ app.patch('/api/alerts/:id', async (req, reply) => {
 app.get('/api/ideas', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
   const { rows } = await db().query(
-    `SELECT i.id, i.titre, i.description, i.format, i.objectif, i.statut, pg.code AS page_code
-       FROM ideas i LEFT JOIN pages pg ON pg.id = i.page_id
+    `SELECT i.id, i.titre, i.description, i.format, i.objectif, i.statut, i.origine, i.source_post_id,
+            pg.code AS page_code, po.permalink AS source_lien, po.published_at AS source_publiee_le
+       FROM ideas i
+       LEFT JOIN pages pg ON pg.id = i.page_id
+       LEFT JOIN posts po ON po.id = i.source_post_id
       WHERE pg.code IS NULL OR lower(pg.code) <> 'btc'
       ORDER BY i.created_at DESC`);
   return rows;
@@ -640,13 +659,17 @@ app.post('/api/ideas', async (req, reply) => {
   return reply.code(201).send(rows[0]);
 });
 
-app.get('/api/competitors', async (req, reply) => {
-  if (!exiger(req, reply, 'lecteur')) return;
-  const { rows } = await db().query(`SELECT id, nom, url, domaine, followers, notes, derniere_maj FROM competitors ORDER BY domaine, nom`);
-  const groupes: Record<string, unknown[]> = {};
-  for (const r of rows) (groupes[r.domaine] ??= []).push(r);
-  return groupes;
+// Agent d’idées : lance la génération maintenant (elle tourne aussi à chaque passe de collecte).
+app.post('/api/ideas/agent', async (req, reply) => {
+  const s = exiger(req, reply, 'editeur');
+  if (!s) return;
+  const bilan = await genererIdeesAutomatiques(new Date());
+  await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'agent_idees', $2)`, [s.userId, String(bilan.creees)]);
+  return bilan;
 });
+
+// Veille concurrentielle : concurrents par domaine, publications saisies à la main et leur analyse.
+enregistrerVeille(app, exiger);
 
 /** Sauvegarde complète (administrateur) : toutes les données, sauf comptes et sessions. */
 app.get('/api/sauvegarde', async (req, reply) => {

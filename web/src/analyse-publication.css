@@ -126,3 +126,13 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+/* Image analysée et lecture par l’IA */
+.analyse-image { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.analyse-ia {
+  margin-top: 18px; padding: 16px 18px; border-radius: 14px; display: grid; gap: 10px;
+  border: 1px dashed var(--bordure-forte); background: var(--verre-fort);
+}
+.analyse-ia-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.analyse-ia-titre { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--bleu-fonce); }
+.analyse-ia-texte { margin: 0; white-space: pre-line; line-height: 1.6; color: var(--texte); }

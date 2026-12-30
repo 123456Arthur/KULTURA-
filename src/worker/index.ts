@@ -92,7 +92,9 @@ export async function detecterPublications(): Promise<{ pagesLues: number; pages
            ON CONFLICT (cle_idempotence) DO NOTHING`,
           [cleIdempotenceCapture(postUuid), JSON.stringify({ postUuid }), dueMaintenant ? maintenant : captureDue],
         );
-        if (dueMaintenant) {
+        // Seule une publication récente détectée après son échéance est « tardive » : l’historique importé ne l’est pas.
+        const recente = maintenant.getTime() - publieA.getTime() <= 3 * 86_400_000;
+        if (dueMaintenant && recente) {
           await alerte('capture_tardive', page.id, postUuid,
             `Publication détectée après son échéance de 36 h (${p.id}) : capture immédiate, marquée en retard.`);
         }

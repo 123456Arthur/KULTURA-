@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bot, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
+import { Bell, Bot, FileText, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
 import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
 import ReinitialiserMotDePasse from './pages/ReinitialiserMotDePasse';
 import { Chargement } from './ui';
 import { LimiteErreurEcran } from './ErreurRoute';
+import './fonctions.css';
 
 // Chaque écran se charge à sa première visite : le premier affichage est plus léger et plus rapide.
 const Global = lazy(() => import('./pages/Global'));
@@ -20,6 +21,8 @@ const Reglages = lazy(() => import('./pages/Reglages'));
 const Coach = lazy(() => import('./pages/Coach'));
 const Agents = lazy(() => import('./pages/Agents'));
 const Studio = lazy(() => import('./pages/Studio'));
+const Rapports = lazy(() => import('./pages/Rapports'));
+const RapportPage = lazy(() => import('./pages/Rapports').then((m) => ({ default: m.RapportPage })));
 import { EcranChangementMotDePasse } from './pages/MonCompte';
 
 function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDeconnecte: () => void }) {
@@ -41,6 +44,7 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
     { to: '/classement', libelle: 'Classement', icone: <Trophy /> },
     { to: '/idees', libelle: 'Idées', icone: <Lightbulb /> },
     { to: '/concurrents', libelle: 'Veille', icone: <Radar /> },
+    { to: '/rapports', libelle: 'Rapports', icone: <FileText /> },
     { to: '/alertes', libelle: 'Alertes', icone: <Bell />, compteur: nbAlertes },
     { to: '/reglages', libelle: 'Réglages', icone: <Settings /> },
   ];
@@ -85,7 +89,9 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
             <Route path="/studio" element={<Studio />} />
             <Route path="/classement" element={<Top />} />
             <Route path="/idees" element={<Idees role={role} />} />
-            <Route path="/concurrents" element={<Concurrents />} />
+            <Route path="/concurrents" element={<Concurrents role={role} />} />
+            <Route path="/rapports" element={<Rapports />} />
+            <Route path="/rapports/:code" element={<RapportPage />} />
             <Route path="/alertes" element={<Alertes role={role} />} />
             <Route path="/reglages" element={<Reglages role={role} moi={session} />} />
             <Route path="*" element={<Navigate to="/" replace />} />

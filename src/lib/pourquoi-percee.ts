@@ -2,6 +2,13 @@
 // Chaque constat est chiffré. Une comparaison sans assez de publications de référence est marquée « À compléter »,
 // jamais calculée à partir de rien. Les comparaisons se font sur le taux d'engagement, pas sur les chiffres bruts.
 import { JOURS } from './analyse';
+import { FACTEUR_IMAGE_ABSENTE, facteursImage, type OrigineImage, type StatsImage } from './image-facteurs';
+
+/** Image analysée d’une publication : ses mesures et d’où elle vient (miniature Meta ou capture importée). */
+export interface ImageAnalysee {
+  stats: StatsImage;
+  origine: OrigineImage;
+}
 
 const FUSEAU = 'Indian/Antananarivo';
 const MIN_REFERENCE = 5; // publications de référence nécessaires pour un verdict
@@ -246,7 +253,7 @@ function verdictDe(taux: number | null, ref: Reference): { verdict: Verdict; rat
  * Analyse d'une publication par rapport aux autres publications de la même page.
  * Les facteurs neutres ne sont pas listés : seuls les atouts, les points faibles et les données à compléter le sont.
  */
-export function analyserPublication(p: EntreePublication, ref: Reference): Analyse {
+export function analyserPublication(p: EntreePublication, ref: Reference, image: ImageAnalysee | null = null): Analyse {
   const { verdict, ratio } = verdictDe(p.taux, ref);
   const heure = heureLocale(p.publieLe);
   const jour = jourLocal(p.publieLe);
@@ -263,13 +270,7 @@ export function analyserPublication(p: EntreePublication, ref: Reference): Analy
       : comparaisonCreneau('format', 'Format', `au format ${p.format}`, ref.parFormat.get(p.format), ref.tauxMedian),
     hashtags(p.legende),
     emojis(p.legende),
-    {
-      cle: 'image',
-      nom: 'Photo ou vidéo',
-      statut: 'a_completer',
-      constat: 'Analyse de l’image (netteté, luminosité, contraste) : à venir.',
-      conseil: null,
-    },
+    ...(image ? facteursImage(image.stats, image.origine) : [FACTEUR_IMAGE_ABSENTE]),
   ];
   const facteurs = tous.filter((f) => f.statut !== 'neutre');
 

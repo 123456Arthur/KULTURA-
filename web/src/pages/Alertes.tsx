@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, BellRing, CheckCheck, Eye } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCheck, Eye, Lightbulb } from 'lucide-react';
 import { api, dateLocale } from '../api';
 import { Chargement, Entete, Erreur, Vide, useDonnees } from '../ui';
 import { LIBELLES } from '../lib/alertes-libelles';
@@ -11,9 +11,13 @@ type Alerte = {
   statut: string;
   created_at: string;
   page_code: string | null;
+  /** Ce qu’il faut faire, selon le type d’alerte (calculé par le serveur). */
+  solution: string;
 };
 
-const GRAVITE: Record<string, 'haute' | 'moyenne' | 'info'> = {
+type Gravite = 'haute' | 'moyenne' | 'info';
+
+const GRAVITE: Record<string, Gravite> = {
   erreur_permission: 'haute',
   collecte_echouee: 'haute',
   capture_tardive: 'moyenne',
@@ -26,9 +30,14 @@ const GRAVITE: Record<string, 'haute' | 'moyenne' | 'info'> = {
   publication_forte: 'info',
 };
 
+const LIBELLE_GRAVITE: Record<Gravite, string> = { haute: 'Urgent', moyenne: 'À vérifier', info: 'Information' };
+const ORDRE: Record<Gravite, number> = { haute: 0, moyenne: 1, info: 2 };
+const graviteDe = (a: Alerte): Gravite => GRAVITE[a.type] ?? 'info';
+
 export default function Alertes({ role }: { role: string }) {
   const alertes = useDonnees<Alerte[]>('/alerts');
   const [erreurAction, setErreurAction] = useState<string | null>(null);
+  const [filtre, setFiltre] = useState<Gravite | 'toutes'>('toutes');
   const peutAgir = role !== 'lecteur';
 
   async function changer(id: number, statut: 'vue' | 'resolue') {
@@ -42,13 +51,19 @@ export default function Alertes({ role }: { role: string }) {
   }
 
   const liste = alertes.donnees;
+  // Les plus urgentes d’abord, puis les plus récentes.
+  const triees = liste
+    ? [...liste].sort((a, b) => ORDRE[graviteDe(a)] - ORDRE[graviteDe(b)] || b.created_at.localeCompare(a.created_at))
+    : [];
+  const affichees = filtre === 'toutes' ? triees : triees.filter((a) => graviteDe(a) === filtre);
+  const compte = (g: Gravite) => triees.filter((a) => graviteDe(a) === g).length;
 
   return (
     <>
       <Entete
         eyebrow="Surveillance"
         titre="Alertes"
-        sous="Ce qui demande ton attention : accès refusé, collecte en échec, publication à vérifier."
+        sous="Chaque alerte dit ce qui se passe et ce qu’il faut faire. Elles se mettent à jour à chaque collecte."
       />
       {alertes.erreur && <Erreur texte={alertes.erreur} />}
       {erreurAction && <Erreur texte={erreurAction} />}
@@ -59,37 +74,67 @@ export default function Alertes({ role }: { role: string }) {
         </Vide>
       )}
       {liste && liste.length > 0 && (
-        <div className="alertes">
-          {liste.map((a) => {
-            const gravite = GRAVITE[a.type] ?? 'info';
-            return (
-              <article key={a.id} className={`alerte ${gravite}`}>
-                <div className="icone"><AlertTriangle /></div>
-                <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
-                  <div className="ligne" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <strong>{LIBELLES[a.type] ?? a.type}</strong>
-                    <span className={`badge ${gravite}`}>{gravite === 'haute' ? 'Urgent' : gravite === 'moyenne' ? 'À vérifier' : 'Information'}</span>
-                    {a.page_code && <span className="tag">{a.page_code}</span>}
-                  </div>
-                  <p className="discret" style={{ color: 'var(--texte-2)' }}>{a.message}</p>
-                  <span className="discret">{dateLocale(a.created_at)}</span>
-                </div>
-                {peutAgir && (
-                  <div className="actions">
-                    {a.statut === 'ouverte' && (
-                      <button type="button" className="secondaire" onClick={() => changer(a.id, 'vue')}>
-                        <Eye /> Vue
-                      </button>
+        <>
+          <div className="filtres-alertes" role="group" aria-label="Filtrer par gravité">
+            {(['toutes', 'haute', 'moyenne', 'info'] as const).map((f) => {
+              const libelle = f === 'toutes' ? 'Toutes' : LIBELLE_GRAVITE[f];
+              const nombre = f === 'toutes' ? triees.length : compte(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  className={filtre === f ? undefined : 'secondaire'}
+                  aria-pressed={filtre === f}
+                  onClick={() => setFiltre(f)}
+                >
+                  {libelle} <span className="compteur-filtre">{nombre}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="alertes">
+            {affichees.map((a) => {
+              const gravite = graviteDe(a);
+              return (
+                <article key={a.id} className={`alerte ${gravite}`}>
+                  <div className="icone"><AlertTriangle /></div>
+                  <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <strong>{LIBELLES[a.type] ?? a.type}</strong>
+                      <span className={`badge ${gravite}`}>{LIBELLE_GRAVITE[gravite]}</span>
+                      {a.statut === 'vue' && <span className="tag">Vue</span>}
+                      {a.page_code && <span className="tag">{a.page_code}</span>}
+                    </div>
+                    <p className="discret" style={{ color: 'var(--texte-2)' }}>{a.message}</p>
+                    {a.solution && (
+                      <div className="alerte-solution">
+                        <Lightbulb size={16} aria-hidden="true" />
+                        <div>
+                          <strong>Que faire</strong>
+                          <p>{a.solution}</p>
+                        </div>
+                      </div>
                     )}
-                    <button type="button" onClick={() => changer(a.id, 'resolue')}>
-                      <CheckCheck /> Résolue
-                    </button>
+                    <span className="discret">{dateLocale(a.created_at)}</span>
                   </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  {peutAgir && (
+                    <div className="actions">
+                      {a.statut === 'ouverte' && (
+                        <button type="button" className="secondaire" onClick={() => changer(a.id, 'vue')}>
+                          <Eye /> Vue
+                        </button>
+                      )}
+                      <button type="button" onClick={() => changer(a.id, 'resolue')}>
+                        <CheckCheck /> Résolue
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {affichees.length === 0 && <p className="discret">Aucune alerte dans cette catégorie.</p>}
+          </div>
+        </>
       )}
     </>
   );

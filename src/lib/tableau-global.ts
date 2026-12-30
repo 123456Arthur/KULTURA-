@@ -46,7 +46,7 @@ export async function calculerTableauGlobal(debut: Date, fin: Date) {
       { nom: 'Engagement moyen', max: 25, valeur: scoreRelatif(c.engagement, meilleurEng, 25) },
       { nom: 'Portée moyenne', max: 20, valeur: scoreRelatif(reachMoyen, meilleurReach, 20) },
     ]);
-    return { ...c, reach_moyen: reachMoyen, score: score.score, score_partiel: score.partiel };
+    return { ...c, reach_moyen: reachMoyen, score: score.score, score_partiel: score.partiel, score_forts: score.forts, score_faibles: score.faibles };
   });
 
   const somme = (cle: 'likes' | 'comments' | 'shares' | 'reach') => {

@@ -3,6 +3,10 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../lib/db';
 import { analyserPage, type Publication, type PointAbonnes } from '../lib/analyse';
+import { calculerTableauGlobal } from '../lib/tableau-global';
+import { solutionAlerte } from '../lib/alertes';
+import { construireRapport } from '../lib/rapport';
+import { analyserImageIA } from '../lib/analyse-ia';
 
 const FUSEAU = 'Indian/Antananarivo';
 const MAX_CAPTURE_OCTETS = 3 * 1024 * 1024;
@@ -19,55 +23,156 @@ function signatureImage(buf: Buffer, mime: string): boolean {
 
 type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administrateur') => any;
 
+/** Calcul complet de la page (panneau Expert et rapport) : objectif, formats, créneaux, top, qualité. Null si la page n’existe pas. */
+export async function chargerExpertPage(code: string, jours: string | undefined) {
+
+  const pageRes = await db().query(
+    `SELECT id, nom, code, followers_cibles, to_char(date_cible, 'YYYY-MM-DD') AS date_cible
+       FROM pages WHERE code = $1 AND lower(code) <> 'btc'`,
+    [code],
+  );
+  const page = pageRes.rows[0];
+  if (!page) return null;
+
+  // Un relevé par jour : le dernier de la journée (heure de Madagascar).
+  const abonnesRes = await db().query(
+    `SELECT to_char(captured_at AT TIME ZONE $2, 'YYYY-MM-DD') AS jour, followers
+       FROM page_follower_snapshots WHERE page_id = $1 AND followers IS NOT NULL ORDER BY captured_at`,
+    [page.id, FUSEAU],
+  );
+  const parJour = new Map<string, number>();
+  for (const r of abonnesRes.rows) parJour.set(r.jour, r.followers);
+  const serie: PointAbonnes[] = [...parJour.entries()].map(([jour, abonnes]) => ({ jour, abonnes }));
+
+  const filtre = jours && /^\d{1,4}$/.test(jours) ? Number(jours) : null;
+  const pubsRes = await db().query(
+    `SELECT p.id, p.format, COALESCE(p.caption, '') AS texte, p.permalink, p.published_at, CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
+            to_char(p.published_at AT TIME ZONE $2, 'YYYY-MM-DD') AS jour,
+            EXTRACT(HOUR FROM p.published_at AT TIME ZONE $2)::int AS heure,
+            EXTRACT(DOW FROM p.published_at AT TIME ZONE $2)::int AS jour_semaine,
+            m.likes, m.comments, m.shares, m.impressions, m.views,
+            EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo
+       FROM posts p
+       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+      WHERE p.page_id = $1
+        AND ($3::int IS NULL OR p.published_at >= now() - make_interval(days => $3::int))
+      ORDER BY p.published_at`,
+    [page.id, FUSEAU, filtre],
+  );
+  const publications: Publication[] = pubsRes.rows.map((r) => ({
+    id: r.id, publieeAt: new Date(r.published_at).toISOString(), jour: r.jour, heure: r.heure,
+    jourSemaine: r.jour_semaine, format: r.format, texte: r.texte, lien: r.permalink,
+    reactions: r.likes, commentaires: r.comments, partages: r.shares, impressions: r.impressions,
+    vues: r.views, aPhoto: r.a_photo, imageUrl: r.media_url ?? null,
+  }));
+
+  const aujourdHui = (await db().query(`SELECT to_char(now() AT TIME ZONE $1, 'YYYY-MM-DD') AS j`, [FUSEAU])).rows[0].j as string;
+  const analyse = analyserPage({ serie, cible: page.followers_cibles, dateCible: page.date_cible, aujourdHui, publications });
+  return { page: { nom: page.nom, code: page.code, cible: page.followers_cibles, dateCible: page.date_cible }, ...analyse };
+}
+
 export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
   app.get('/api/pages/:code/expert', async (req, reply) => {
     if (!exiger(req, reply, 'lecteur')) return;
     const { code } = req.params as { code: string };
     const { jours } = req.query as { jours?: string };
+    const expert = await chargerExpertPage(code, jours);
+    if (!expert) return reply.code(404).send({ erreur: 'Page introuvable' });
+    return expert;
+  });
 
-    const pageRes = await db().query(
-      `SELECT id, nom, code, followers_cibles, to_char(date_cible, 'YYYY-MM-DD') AS date_cible
+  // Rapport automatique d’une page. Lecture : tout lecteur. Les chiffres viennent des mêmes calculs que le tableau de bord.
+  app.get('/api/pages/:code/rapport', async (req, reply) => {
+    if (!exiger(req, reply, 'lecteur')) return;
+    const { code } = req.params as { code: string };
+    const expert = await chargerExpertPage(code, undefined);
+    if (!expert) return reply.code(404).send({ erreur: 'Page introuvable' });
+
+    const page = (await db().query(
+      `SELECT id, nom, code, domaine, statut, to_char(date_cible, 'YYYY-MM-DD') AS date_cible, followers_cibles
          FROM pages WHERE code = $1 AND lower(code) <> 'btc'`,
       [code],
-    );
-    const page = pageRes.rows[0];
+    )).rows[0];
     if (!page) return reply.code(404).send({ erreur: 'Page introuvable' });
 
-    // Un relevé par jour : le dernier de la journée (heure de Madagascar).
-    const abonnesRes = await db().query(
-      `SELECT to_char(captured_at AT TIME ZONE $2, 'YYYY-MM-DD') AS jour, followers
-         FROM page_follower_snapshots WHERE page_id = $1 AND followers IS NOT NULL ORDER BY captured_at`,
+    const maintenant = new Date();
+    const debut = new Date(maintenant.getTime() - 30 * 86_400_000);
+    const tableau = await calculerTableauGlobal(debut, maintenant);
+    const ligne = tableau.pages.find((p: { code: string }) => p.code === code) as
+      | { score: number | null; score_partiel: boolean; score_forts: string[]; score_faibles: string[] }
+      | undefined;
+    const note = ligne
+      ? { score: ligne.score, partiel: ligne.score_partiel, forts: ligne.score_forts, faibles: ligne.score_faibles }
+      : null;
+
+    const repere = (await db().query(
+      `SELECT max(p.published_at) AS derniere,
+              count(*)::int AS publications,
+              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM metric_snapshots s WHERE s.post_id = p.id AND s.is_final))::int AS mesurees,
+              to_char(min(p.published_at) AT TIME ZONE $2, 'YYYY-MM-DD') AS premiere,
+              to_char(now() AT TIME ZONE $2, 'YYYY-MM-DD') AS aujourdhui
+         FROM posts p WHERE p.page_id = $1`,
       [page.id, FUSEAU],
-    );
-    const parJour = new Map<string, number>();
-    for (const r of abonnesRes.rows) parJour.set(r.jour, r.followers);
-    const serie: PointAbonnes[] = [...parJour.entries()].map(([jour, abonnes]) => ({ jour, abonnes }));
+    )).rows[0];
 
-    const filtre = jours && /^\d{1,4}$/.test(jours) ? Number(jours) : null;
-    const pubsRes = await db().query(
-      `SELECT p.id, p.format, COALESCE(p.caption, '') AS texte, p.permalink, p.published_at, CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
-              to_char(p.published_at AT TIME ZONE $2, 'YYYY-MM-DD') AS jour,
-              EXTRACT(HOUR FROM p.published_at AT TIME ZONE $2)::int AS heure,
-              EXTRACT(DOW FROM p.published_at AT TIME ZONE $2)::int AS jour_semaine,
-              m.likes, m.comments, m.shares, m.impressions, m.views,
-              EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo
+    const alertes = (await db().query(
+      `SELECT a.type, a.message, a.created_at FROM alerts a
+        WHERE a.page_id = $1 AND a.statut <> 'resolue'
+        ORDER BY a.created_at DESC LIMIT 50`,
+      [page.id],
+    )).rows;
+    const idees = (await db().query(
+      `SELECT i.titre, i.statut, i.origine, i.objectif, po.permalink AS source_lien
+         FROM ideas i LEFT JOIN posts po ON po.id = i.source_post_id
+        WHERE i.page_id = $1 ORDER BY i.created_at DESC LIMIT 12`,
+      [page.id],
+    )).rows;
+    const concurrents = page.domaine
+      ? (await db().query(`SELECT nom, url, notes FROM competitors WHERE domaine = $1 ORDER BY nom`, [page.domaine])).rows
+      : [];
+
+    return construireRapport({
+      genereLe: maintenant,
+      nomPage: page.nom,
+      code: page.code,
+      domaine: page.domaine ?? null,
+      statut: page.statut,
+      analyse: expert,
+      cible: page.followers_cibles,
+      dateCible: page.date_cible,
+      note,
+      periode: { debut: repere?.premiere ?? repere?.aujourdhui ?? '', fin: repere?.aujourdhui ?? '' },
+      derniereLe: repere?.derniere ? new Date(repere.derniere) : null,
+      publicationsMesurees: repere?.mesurees ?? 0,
+      alertes: alertes.map((a: { type: string; message: string; created_at: Date }) => ({ ...a, solution: solutionAlerte(a.type) })),
+      idees,
+      concurrents,
+    });
+  });
+
+  // Analyse IA d’une image. Éditeur uniquement, à la demande : chaque appel est payant, rien ne tourne en automatique.
+  app.post('/api/posts/:id/analyse-ia', async (req, reply) => {
+    const s = exiger(req, reply, 'editeur');
+    if (!s) return;
+    const { id } = req.params as { id: string };
+    if (!REGEX_UUID.test(id)) return reply.code(404).send({ erreur: 'Publication introuvable' });
+    const ligne = (await db().query(
+      `SELECT p.caption, p.format, pg.code AS page_code, md.mime, md.contenu
          FROM posts p
-         LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
-        WHERE p.page_id = $1
-          AND ($3::int IS NULL OR p.published_at >= now() - make_interval(days => $3::int))
-        ORDER BY p.published_at`,
-      [page.id, FUSEAU, filtre],
-    );
-    const publications: Publication[] = pubsRes.rows.map((r) => ({
-      id: r.id, publieeAt: new Date(r.published_at).toISOString(), jour: r.jour, heure: r.heure,
-      jourSemaine: r.jour_semaine, format: r.format, texte: r.texte, lien: r.permalink,
-      reactions: r.likes, commentaires: r.comments, partages: r.shares, impressions: r.impressions,
-      vues: r.views, aPhoto: r.a_photo, imageUrl: r.media_url ?? null,
-    }));
-
-    const aujourdHui = (await db().query(`SELECT to_char(now() AT TIME ZONE $1, 'YYYY-MM-DD') AS j`, [FUSEAU])).rows[0].j as string;
-    const analyse = analyserPage({ serie, cible: page.followers_cibles, dateCible: page.date_cible, aujourdHui, publications });
-    return { page: { nom: page.nom, code: page.code, cible: page.followers_cibles, dateCible: page.date_cible }, ...analyse };
+         JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+         LEFT JOIN medias md ON md.post_id = p.id
+        WHERE p.id = $1 LIMIT 1`,
+      [id],
+    )).rows[0];
+    if (!ligne) return reply.code(404).send({ erreur: 'Publication introuvable' });
+    if (!ligne.contenu) {
+      return { statut: 'a_completer', raison: 'Aucune image enregistrée pour cette publication : ajoutez une capture.' };
+    }
+    const legende = String(ligne.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    const contexte = `page ${ligne.page_code}, format ${ligne.format ?? 'non renseigné'}, légende : ${legende || 'aucune'}`;
+    const resultat = await analyserImageIA({ octets: Buffer.from(ligne.contenu), mime: ligne.mime, contexte });
+    await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'analyse_ia', $2)`, [s.userId, id]);
+    return resultat;
   });
 
   app.post('/api/medias/posts/:id/capture', { bodyLimit: 6 * 1024 * 1024 }, async (req, reply) => {

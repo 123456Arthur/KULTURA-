@@ -109,11 +109,13 @@ export function enregistrerDefense(app: FastifyInstance): void {
   const limite = new LimiteDebit(600, 60_000);
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     reply.header('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet, noimageindex');
-    // Les photos exigent déjà une session : elles ne comptent pas dans la limite,
-    // sinon une page chargée de visuels serait bloquée à tort.
-    // Seules les lectures sont exemptées : un envoi vers /api/medias/ reste limité.
-    const photo = (req.method === 'GET' || req.method === 'HEAD') && req.url.startsWith('/api/medias/');
-    if (!photo && !limite.autoriser(req.ip)) {
+    // Les lectures de fichiers ne comptent pas dans la limite, sinon une page chargée de visuels
+    // ou de scripts serait bloquée à tort, et plusieurs personnes derrière une même adresse
+    // se partageraient un quota absurde : les fichiers du site (hors /api/) et les photos
+    // (protégées par session) sont exemptés. Les pièges et les appels à l’API restent contrôlés.
+    const lecture = req.method === 'GET' || req.method === 'HEAD';
+    const exemptee = lecture && (!req.url.startsWith('/api/') || req.url.startsWith('/api/medias/'));
+    if (!exemptee && !limite.autoriser(req.ip)) {
       reply.header('Retry-After', '60');
       return reply.code(429).send({ erreur: 'Trop de requêtes. Réessaie dans une minute.' });
     }

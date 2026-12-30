@@ -1,0 +1,70 @@
+/* Rapport par page : mise en page à l’écran et à l’impression. */
+/* Règle générale : chaque grille du rapport a une colonne minmax(0, 1fr) et chaque
+   élément de grille min-width: 0, sinon un mot ou un lien sans espace (un lien dans un texte
+   de publication, par exemple) élargit la colonne au-delà de l’écran sur téléphone. */
+.rapport { display: grid; gap: 22px; max-width: 980px; min-width: 0; }
+.rapport-entete { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.rapport-entete h1 { margin: 4px 0 6px; font-family: var(--serif); font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.1; }
+.rapport-note {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; position: relative; overflow: hidden;
+}
+.rapport-note::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--livree); }
+.rapport-score { display: flex; align-items: baseline; gap: 6px; padding: 8px 18px; border-radius: 16px; background: var(--bleu); color: #fff; }
+.rapport-score-valeur { font-family: var(--serif); font-size: 3.2rem; line-height: 1; font-weight: 600; }
+.rapport-score-sur { font-size: 1rem; opacity: 0.85; }
+.rapport-note-texte { min-width: 0; }
+.rapport-note-texte h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.rapport-note-texte p { margin: 4px 0; }
+.rapport-bloc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px; border-radius: var(--rayon); background: var(--surface); border: 1px solid var(--bordure); }
+.rapport-bloc > h2 { margin: 0; font-size: 1.12rem; font-family: var(--serif); }
+.rapport-kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.rapport-recos, .rapport-conseils, .rapport-top { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.rapport-recos .reco, .rapport-conseils .conseil {
+  display: grid; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: var(--verre-fort); border: 1px solid var(--bordure);
+}
+.rapport-recos .reco.haute { border-left: 4px solid var(--rouge); }
+.rapport-recos .reco.moyenne { border-left: 4px solid var(--jaune); }
+.rapport-recos .reco.basse { border-left: 4px solid var(--bleu); }
+.rapport-conseils .conseil.percee { border-left: 4px solid var(--bleu); }
+.rapport-conseils .conseil.alerte { border-left: 4px solid var(--rouge); }
+.rapport-conseils .conseil.attention { border-left: 4px solid var(--jaune); }
+.rapport-conseils .conseil.succes { border-left: 4px solid var(--vert); }
+.rapport-conseils .conseil em { color: var(--texte-2); font-style: normal; }
+.rapport-top > li { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--bordure); }
+.rapport-top-entete { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.rapport-top-entete strong { line-height: 1.45; white-space: pre-line; min-width: 0; }
+.rang {
+  flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--jaune); color: var(--texte); font-weight: 700; font-size: 0.85rem;
+}
+.rapport-raisons { margin: 4px 0 0; padding-left: 18px; color: var(--texte-2); line-height: 1.5; font-size: 0.92rem; }
+.rapport-deux { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.rapport > *, .rapport-bloc > *, .rapport-deux > * { min-width: 0; }
+.rapport p, .rapport li, .rapport strong, .rapport a, .rapport td, .rapport th { overflow-wrap: anywhere; }
+.rapport-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rapport-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.rapport-table th, .rapport-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--bordure); }
+.rapport-table th { color: var(--discret); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.rapport-liste { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.rapport-liste li { display: grid; gap: 2px; min-width: 0; padding-bottom: 10px; border-bottom: 1px solid var(--bordure); }
+.rapport-liste li:last-child { border-bottom: 0; padding-bottom: 0; }
+.rapport-pied { margin-top: 4px; font-size: 0.85rem; }
+
+@media (max-width: 720px) {
+  .rapport-note { grid-template-columns: minmax(0, 1fr); }
+  .rapport-deux { grid-template-columns: minmax(0, 1fr); }
+  .rapport-kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rapport-bloc { padding: 16px; }
+}
+
+/* Impression : une page propre, sans menu ni boutons. */
+@media print {
+  .menu, .mention-droits, .no-print { display: none !important; }
+  .layout { display: block !important; }
+  .contenu { margin: 0 !important; padding: 0 !important; }
+  body { background: #fff !important; }
+  .rapport { max-width: none; gap: 14px; }
+  .rapport-bloc, .rapport-note, .carte { box-shadow: none !important; break-inside: avoid; }
+  .rapport-score { background: #1f5c46 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rapport-top > li, .rapport-recos .reco, .rapport-conseils .conseil { break-inside: avoid; }
+}

@@ -26,19 +26,24 @@ describe('alertes : page silencieuse', () => {
   });
 });
 
-describe('alertes : publication forte', () => {
-  const autres = [0.008, 0.007, 0.009, 0.008, 0.008, 0.0075];
+describe('alertes : publication forte (seuil relevé à 3 fois, 10 publications minimum)', () => {
+  // Moyenne de ces 10 publications : environ 0,81 %. Seuil : environ 2,42 %.
+  const autres = [0.008, 0.007, 0.009, 0.008, 0.008, 0.0075, 0.008, 0.009, 0.0085, 0.0078];
 
-  it('signale une publication à au moins deux fois la moyenne des autres', () => {
-    expect(publicationForte(0.02, autres)).toBe(true);
+  it('signale une publication à au moins trois fois la moyenne des autres', () => {
+    expect(publicationForte(0.03, autres)).toBe(true);
+  });
+
+  it('ne signale plus une publication à seulement deux fois ou deux fois et demie la moyenne', () => {
+    expect(publicationForte(0.02, autres)).toBe(false);
   });
 
   it('ne signale pas une publication proche de la moyenne', () => {
     expect(publicationForte(0.012, autres)).toBe(false);
   });
 
-  it('ne calcule rien avec moins de 5 autres publications', () => {
-    expect(publicationForte(0.05, [0.008, 0.009, 0.007, 0.008])).toBe(false);
+  it('ne calcule rien avec moins de 10 autres publications', () => {
+    expect(publicationForte(0.05, [0.008, 0.009, 0.007, 0.008, 0.008, 0.0075, 0.009, 0.008, 0.0085])).toBe(false);
   });
 
   it('ne signale pas une publication sans taux (donnée indisponible)', () => {

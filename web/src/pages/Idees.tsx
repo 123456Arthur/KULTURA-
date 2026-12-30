@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Lightbulb, Plus } from 'lucide-react';
-import { A_COMPLETER, api } from '../api';
+import { ExternalLink, Lightbulb, Plus, Sparkles } from 'lucide-react';
+import { A_COMPLETER, api, dateLocale } from '../api';
 import { Entete, Erreur, useDonnees } from '../ui';
 import type { PageCarte } from '../CartePage';
 
@@ -12,7 +12,13 @@ type Idee = {
   objectif: string | null;
   statut: string;
   page_code: string | null;
+  /** « agent » : créée à partir d’une publication qui a percé. « manuelle » : saisie à la main. */
+  origine: 'manuelle' | 'agent';
+  source_lien: string | null;
+  source_publiee_le: string | null;
 };
+
+type BilanAgent = { creees: number };
 
 const STATUTS: [string, string][] = [
   ['idee', 'Idées'],
@@ -36,6 +42,9 @@ export default function Idees({ role }: { role: string }) {
   const [statut, setStatut] = useState('idee');
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [agentEnCours, setAgentEnCours] = useState(false);
+  const [bilan, setBilan] = useState<string | null>(null);
+  const [erreurAgent, setErreurAgent] = useState<string | null>(null);
 
   const nomDePage = (code: string | null) =>
     (pages.donnees ?? []).find((p) => p.code === code)?.nom ?? A_COMPLETER;
@@ -66,19 +75,46 @@ export default function Idees({ role }: { role: string }) {
     }
   }
 
+  async function lancerAgent() {
+    setAgentEnCours(true);
+    setErreurAgent(null);
+    setBilan(null);
+    try {
+      const r = await api<BilanAgent>('/ideas/agent', { method: 'POST' });
+      setBilan(
+        r.creees > 0
+          ? `${r.creees} nouvelle${r.creees > 1 ? 's' : ''} idée${r.creees > 1 ? 's' : ''} créée${r.creees > 1 ? 's' : ''} à partir des publications qui ont percé.`
+          : 'Aucune nouvelle idée : aucune publication récente n’a dépassé le seuil, ou les idées de l’agent sont déjà là.',
+      );
+      idees.recharger();
+    } catch (err) {
+      setErreurAgent((err as Error).message);
+    } finally {
+      setAgentEnCours(false);
+    }
+  }
+
   return (
     <>
       <Entete
         eyebrow="Création"
         titre="Boîte à idées"
-        sous="Les idées de publications, classées par statut, avec la page visée et l’objectif."
+        sous="Les idées de publications, par statut, avec la page visée. L’agent propose celles qui viennent des publications qui ont percé."
       >
         {peutEcrire && (
-          <button type="button" onClick={() => setOuvert((v) => !v)}>
-            <Plus /> Nouvelle idée
-          </button>
+          <div className="ligne-action">
+            <button type="button" className="secondaire" onClick={lancerAgent} disabled={agentEnCours} aria-busy={agentEnCours}>
+              <Sparkles /> {agentEnCours ? 'Analyse en cours…' : 'Générer des idées'}
+            </button>
+            <button type="button" onClick={() => setOuvert((v) => !v)}>
+              <Plus /> Nouvelle idée
+            </button>
+          </div>
         )}
       </Entete>
+
+      {bilan && <p className="bilan-agent" role="status">{bilan}</p>}
+      {erreurAgent && <Erreur texte={erreurAgent} />}
 
       {ouvert && peutEcrire && (
         <form className="carte formulaire" onSubmit={enregistrer} style={{ marginBottom: 26 }}>
@@ -139,9 +175,15 @@ export default function Idees({ role }: { role: string }) {
               {items.length === 0 && <p className="discret" style={{ padding: '8px 4px' }}>Rien ici pour l’instant.</p>}
               {items.map((i) => (
                 <article key={i.id} className="idee">
+                  <span className={`origine ${i.origine}`}>{i.origine === 'agent' ? 'Proposée par l’agent' : 'Ajoutée à la main'}</span>
                   <h3>{i.titre}</h3>
-                  {i.description && <p>{i.description}</p>}
+                  {i.description && <p className="idee-description">{i.description}</p>}
                   {i.objectif && <p className="discret">Objectif : {i.objectif}</p>}
+                  {i.source_lien && (
+                    <a className="lien-discret idee-source" href={i.source_lien} target="_blank" rel="noreferrer">
+                      <ExternalLink size={14} aria-hidden="true" /> Publication source{i.source_publiee_le ? ` du ${dateLocale(i.source_publiee_le)}` : ''}
+                    </a>
+                  )}
                   <div className="chiffres-duo" style={{ gap: 8 }}>
                     <span className="tag"><Lightbulb size={12} style={{ marginRight: 5 }} />{nomDePage(i.page_code)}</span>
                     <span className="tag">{i.format ?? A_COMPLETER}</span>

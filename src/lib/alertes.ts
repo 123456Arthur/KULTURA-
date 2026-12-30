@@ -10,10 +10,12 @@ import { calculerObjectif, dateFr, decimalFr, nombreFr, type Objectif, type Poin
 export const JOURS_SILENCE = 7;
 /** Fenêtre de comparaison des publications. */
 export const FENETRE_JOURS = 30;
-/** Une publication est forte si son taux atteint ce multiple de la moyenne des autres. */
-export const SEUIL_FORTE = 2;
+/** Une publication est forte si son taux atteint ce multiple de la moyenne des autres (3 fois, et non 2 : moins de bruit). */
+export const SEUIL_FORTE = 3;
 /** Nombre minimal d’autres publications pour une moyenne fiable. */
-export const MIN_AUTRES = 5;
+export const MIN_AUTRES = 10;
+/** Une publication forte n’alerte que pendant ce nombre de jours : au-delà, l’alerte se ferme seule. */
+export const JOURS_ALERTE_FORTE = 7;
 /** Nombre minimal de jours de relevés d’abonnés avant d’alerter sur un objectif en retard. */
 export const HISTORIQUE_MIN_JOURS = 14;
 /** Alerte de base de données à partir de ce nombre de jours restants. */
@@ -93,6 +95,28 @@ export function messageObjectif(nom: string, objectif: Objectif): string {
 
 export function messagePublicationForte(accroche: string, taux: number, moyenne: number, nbAutres: number, publiee: Date): string {
   return `« ${accroche} » (${dateHeureFr(publiee)}) : ${decimalFr(taux * 100)} % d’engagement, contre ${decimalFr(moyenne * 100)} % en moyenne sur les ${nombreFr(nbAutres)} autres publications des ${FENETRE_JOURS} derniers jours. À analyser pour reproduire ce qui a marché.`;
+}
+
+/** Ce qu’il faut faire pour chaque type d’alerte, en français. Une alerte qui se ferme seule le dit. */
+export function solutionAlerte(type: string): string {
+  switch (type) {
+    case 'collecte_arretee':
+      return 'Vérifiez le planificateur de collecte (GitHub Actions et cron-job.org) et le jeton Meta des pages (Réglages). La collecte reprend seule dès qu’une passe réussit, et l’alerte se ferme alors toute seule.';
+    case 'base_expiration':
+      return 'Exportez une sauvegarde complète (Réglages → Sauvegarde), puis migrez vers la nouvelle base avant la date indiquée. L’alerte se fermera une fois la nouvelle base active.';
+    case 'page_silencieuse':
+      return 'Vérifiez sur Facebook que la page publie encore. Si elle publie et que rien n’apparaît ici, contrôlez son jeton Meta (Réglages). L’alerte se ferme à la prochaine publication détectée.';
+    case 'objectif_en_retard':
+      return 'Repérez les jours et les formats qui font monter la courbe (Expert → Abonnés et formats), reproduisez-les, ou ajustez la date cible dans Réglages si l’objectif a changé.';
+    case 'publication_forte':
+      return `Ouvrez la publication et lisez « Pourquoi ça a percé ». La boîte à idées propose déjà une idée à partir d’elle. Cette alerte se ferme seule après ${JOURS_ALERTE_FORTE} jours.`;
+    case 'capture_tardive':
+      return 'Aucune action : la mesure de la publication a été prise. L’alerte se ferme automatiquement.';
+    case 'donnee_indisponible':
+      return 'Aucune action : Meta ne fournit pas cette donnée pour cette publication. Elle reste affichée « Donnée indisponible ».';
+    default:
+      return 'Ouvrez le détail de la page concernée et vérifiez la situation.';
+  }
 }
 
 // ---------- Synchronisation (base de données) ----------
@@ -228,10 +252,13 @@ async function synchroniserPublicationsFortes(q: Requete, maintenant: Date): Pro
     parPage.set(r.page_id, groupe);
   }
 
+  const fortes: string[] = [];
   for (const publications of parPage.values()) {
     for (const p of publications) {
       const autres = publications.filter((x) => x.id !== p.id).map((x) => x.taux);
-      if (!publicationForte(p.taux, autres)) continue;
+      const recente = maintenant.getTime() - new Date(p.published_at).getTime() <= JOURS_ALERTE_FORTE * JOUR_MS;
+      if (!recente || !publicationForte(p.taux, autres)) continue;
+      fortes.push(p.id);
       // Une seule alerte par publication : une alerte déjà traitée ou résolue n’est jamais recréée.
       await q.query(
         `INSERT INTO alerts (type, page_id, post_id, message)
@@ -245,6 +272,21 @@ async function synchroniserPublicationsFortes(q: Requete, maintenant: Date): Pro
       );
     }
   }
+  // Une alerte ouverte dont la publication ne répond plus à la règle (trop ancienne, ou taux revu) se ferme seule.
+  await q.query(
+    `UPDATE alerts SET statut = 'resolue', resolved_at = now()
+      WHERE type = 'publication_forte' AND statut <> 'resolue' AND post_id <> ALL($1::uuid[])`,
+    [fortes],
+  );
+}
+
+/** Une publication détectée tard est capturée puis mesurée : son alerte se ferme dès que la mesure finale existe. */
+export async function fermerAlertesCaptureTardive(q: Requete): Promise<void> {
+  await q.query(
+    `UPDATE alerts a SET statut = 'resolue', resolved_at = now()
+      WHERE a.type = 'capture_tardive' AND a.statut <> 'resolue'
+        AND EXISTS (SELECT 1 FROM metric_snapshots s WHERE s.post_id = a.post_id AND s.is_final)`,
+  );
 }
 
 /** Date du jour au format AAAA-MM-JJ, à Madagascar. */
@@ -262,6 +304,7 @@ export async function synchroniserAlertes(maintenant: Date = new Date()): Promis
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [VERROU_ALERTES]);
     await fermerAlertesDonneesIndisponibles(client);
+    await fermerAlertesCaptureTardive(client);
     await synchroniserAlertesSante(client, maintenant);
     await synchroniserAlertesPages(client, maintenant);
     await client.query('COMMIT');

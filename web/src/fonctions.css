@@ -1,0 +1,74 @@
+/* Fonctions ajoutées : alertes, idées, veille concurrentielle, rapports. Couleurs issues du thème (styles.css). */
+
+/* — Alertes — */
+.filtres-alertes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.filtres-alertes button { display: inline-flex; align-items: center; gap: 8px; }
+.compteur-filtre {
+  min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+  background: rgba(255, 255, 255, 0.22); text-align: center;
+}
+.filtres-alertes button.secondaire .compteur-filtre { background: var(--verre-fort); color: var(--texte-2); }
+.alerte-solution {
+  display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start;
+  padding: 12px 14px; border-radius: 12px; background: #eef6f1; border: 1px solid #cfe6d9;
+}
+.alerte-solution > svg { color: var(--bleu); margin-top: 2px; }
+.alerte-solution strong { font-size: 0.86rem; color: var(--bleu-fonce); }
+.alerte-solution p { margin: 4px 0 0; color: var(--texte-2); line-height: 1.5; font-size: 0.92rem; }
+
+/* — Idées — */
+.bilan-agent {
+  margin: 0 0 18px; padding: 12px 16px; border-radius: 12px;
+  background: #eef6f1; border: 1px solid #cfe6d9; color: var(--bleu-fonce);
+}
+.origine {
+  align-self: flex-start; display: inline-flex; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  padding: 3px 9px; border-radius: 999px; margin-bottom: 2px;
+}
+.origine.agent { background: #fff1d6; color: var(--jaune-fonce); }
+.origine.manuelle { background: var(--verre-fort); color: var(--texte-2); border: 1px solid var(--bordure); }
+.idee-description { white-space: pre-line; }
+.idee-source { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+
+/* — Veille concurrentielle — */
+.carte-concurrent { position: relative; overflow: hidden; display: grid; gap: 10px; align-content: start; }
+.carte-concurrent::before {
+  content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--livree);
+}
+.carte-concurrent-entete { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.carte-concurrent h3 { margin: 0; font-size: 1.02rem; }
+.actions-discretes { display: flex; gap: 6px; flex-shrink: 0; }
+.actions-discretes button { padding: 6px 8px; }
+.concurrent-notes { margin: 0; line-height: 1.5; color: var(--texte-2); }
+.concurrent-meilleure {
+  display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px;
+  background: var(--verre-fort); border: 1px solid var(--bordure);
+}
+.concurrent-meilleure .eyebrow { display: inline-flex; align-items: center; gap: 6px; }
+.concurrent-meilleure p { margin: 0; }
+.concurrent-panneau { display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--bordure); }
+.pubs-concurrentes { display: grid; gap: 12px; }
+.pub-concurrente {
+  display: grid; gap: 10px; padding: 14px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--bordure);
+}
+.pub-concurrente-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pub-concurrente-accroche { margin: 0; line-height: 1.5; white-space: pre-line; color: var(--texte); }
+.pub-concurrente-chiffres { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.88rem; color: var(--texte-2); }
+.pub-concurrente-chiffres strong { color: var(--bleu-fonce); }
+.analyse-concurrent { margin-top: 4px; }
+.pub-formulaire { padding-top: 4px; }
+.formulaire .trois { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* — Rapports : index — */
+.rapports-index { margin-top: 4px; }
+.rapport-carte { display: grid; gap: 8px; color: inherit; text-decoration: none; position: relative; overflow: hidden; }
+.rapport-carte::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--livree); }
+.rapport-carte > svg { color: var(--bleu); margin-top: 6px; }
+.rapport-carte-action { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 600; color: var(--bleu); }
+
+@media (max-width: 720px) {
+  .formulaire .trois { grid-template-columns: 1fr; }
+  .alerte-solution { grid-template-columns: 1fr; }
+  .carte-concurrent-entete { flex-direction: column; }
+}
