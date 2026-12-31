@@ -70,13 +70,25 @@ export function decimalFr(n: number, decimales = 1): string {
 
 const MOTS_APPEL = /(comment|partag|dites|écrivez|ecrivez|cliquez|inscrivez|tagg|donnez|votre avis|participez)/i;
 
-/** Gains d'abonnés par jour, à partir des relevés (le premier jour n'a pas de gain). */
+/**
+ * Gains d'abonnés par jour calendaire, à partir des relevés (le premier jour n'a pas de gain).
+ * Quand un relevé manque et que l'écart couvre plusieurs jours, le gain est réparti également sur ces jours :
+ * une lacune ne peut pas former une « percée » d'un seul jour.
+ */
 export function gainsQuotidiens(serie: PointAbonnes[]): { jour: string; gain: number }[] {
   const sortie: { jour: string; gain: number }[] = [];
   for (let i = 1; i < serie.length; i++) {
     const cur = serie[i];
     const prev = serie[i - 1];
-    if (cur && prev) sortie.push({ jour: cur.jour, gain: cur.abonnes - prev.abonnes });
+    if (!cur || !prev) continue;
+    const ecart = joursEntre(prev.jour, cur.jour);
+    // Même jour ou jour suivant : le gain est rattaché au jour du relevé, comme avant.
+    if (ecart <= 1) {
+      sortie.push({ jour: cur.jour, gain: cur.abonnes - prev.abonnes });
+      continue;
+    }
+    const gainParJour = (cur.abonnes - prev.abonnes) / ecart;
+    for (let k = 1; k <= ecart; k++) sortie.push({ jour: ajouterJours(prev.jour, k), gain: gainParJour });
   }
   return sortie;
 }
@@ -104,7 +116,8 @@ export function calculerObjectif(params: {
   // Rythme observé sur les 30 derniers jours de relevés.
   const fenetre = params.serie.slice(-31);
   const premier = fenetre[0];
-  const jours = fenetre.length > 1 ? fenetre.length - 1 : 0;
+  // Jours calendaires entre le premier et le dernier relevé : le nombre de relevés saute les jours sans relevé.
+  const jours = premier && dernier ? Math.max(0, joursEntre(premier.jour, dernier.jour)) : 0;
   const gainsFenetre = gainsQuotidiens(fenetre);
   const seuil = seuilPercee(gainsFenetre);
   const net = premier && dernier ? dernier.abonnes - premier.abonnes : null;

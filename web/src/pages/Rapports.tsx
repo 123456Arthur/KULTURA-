@@ -140,7 +140,7 @@ export function RapportPage() {
           <div className="eyebrow">Rapport de pilotage</div>
           <h1>{r.page.nom}</h1>
           <p className="sous-titre">
-            {r.page.domaine ?? A_COMPLETER} · période du {dateJour(r.periode.debut)} au {dateJour(r.periode.fin)}
+            {r.page.domaine ?? A_COMPLETER} · historique du {dateJour(r.periode.debut)} au {dateJour(r.periode.fin)}
           </p>
           <p className="discret">Généré le {dateLocale(r.genere_le)}</p>
         </div>
@@ -362,7 +362,7 @@ export function RapportPage() {
       </section>
 
       <p className="discret rapport-pied">
-        Les données absentes restent marquées « {A_COMPLETER} » ou « {INDISPONIBLE} ». Le taux d’engagement n’apparaît que lorsqu’il peut être calculé.
+        Les données absentes restent marquées « {A_COMPLETER} » ou « {INDISPONIBLE} ». La note est calculée sur les 30 derniers jours.
       </p>
     </article>
   );

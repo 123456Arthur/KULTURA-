@@ -3,6 +3,15 @@
 // L’interface est demandée au réseau d’abord ; le cache ne sert qu’en secours.
 const VERSION = 'pilotage-v1';
 const COQUILLE = ['/', '/logo-pilotage.png', '/icone-pilotage.png', '/icone-192.png', '/manifest.webmanifest'];
+/** Au plus LIMITE entrées : les fichiers hachés des anciennes versions ne s’accumulent pas sur l’appareil. */
+const LIMITE = 80;
+
+async function ranger(requete, copie) {
+  const cache = await caches.open(VERSION);
+  await cache.put(requete, copie);
+  const cles = await cache.keys();
+  if (cles.length > LIMITE) await Promise.all(cles.slice(0, cles.length - LIMITE).map((cle) => cache.delete(cle)));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -31,8 +40,7 @@ self.addEventListener('fetch', (event) => {
     fetch(requete)
       .then((reponse) => {
         if (reponse.ok && reponse.type === 'basic') {
-          const copie = reponse.clone();
-          caches.open(VERSION).then((cache) => cache.put(requete, copie));
+          ranger(requete, reponse.clone()).catch(() => {});
         }
         return reponse;
       })

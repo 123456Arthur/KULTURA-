@@ -38,6 +38,18 @@ export function estPiege(url: string): boolean {
   return MOTIFS_PIEGES.some((motif) => motif.test(chemin));
 }
 
+/**
+ * Vrai si la requête compte dans la limite de débit. Un piège compte toujours, même en lecture : sinon une rafale
+ * de « GET /.env » ne serait jamais ralentie. Les lectures des fichiers du site et des photos ne comptent pas, pour
+ * qu’une page chargée de visuels ne soit pas bloquée ; les autres appels à l’API comptent.
+ */
+export function doitLimiter(methode: string, url: string): boolean {
+  const lecture = methode === 'GET' || methode === 'HEAD';
+  if (!lecture || estPiege(url)) return true;
+  const chemin = url.split('?')[0] ?? '/';
+  return chemin.startsWith('/api/') && !chemin.startsWith('/api/medias/');
+}
+
 /** Délai imposé à une tentative sur un piège : elle devient lente, sans rien révéler. */
 function delaiPiegeMs(): number {
   const valeur = Number(process.env.DELAI_PIEGE_MS ?? 1500);
@@ -113,9 +125,7 @@ export function enregistrerDefense(app: FastifyInstance): void {
     // ou de scripts serait bloquée à tort, et plusieurs personnes derrière une même adresse
     // se partageraient un quota absurde : les fichiers du site (hors /api/) et les photos
     // (protégées par session) sont exemptés. Les pièges et les appels à l’API restent contrôlés.
-    const lecture = req.method === 'GET' || req.method === 'HEAD';
-    const exemptee = lecture && (!req.url.startsWith('/api/') || req.url.startsWith('/api/medias/'));
-    if (!exemptee && !limite.autoriser(req.ip)) {
+    if (doitLimiter(req.method, req.url) && !limite.autoriser(req.ip)) {
       reply.header('Retry-After', '60');
       return reply.code(429).send({ erreur: 'Trop de requêtes. Réessaie dans une minute.' });
     }

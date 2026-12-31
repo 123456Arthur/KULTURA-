@@ -14,7 +14,7 @@ export const MAX_IDEES_OUVERTES_PAR_PAGE = 6;
 export const MIN_PUBLICATIONS_FORMAT = 3;
 /** Un format est proposé s’il dépasse la médiane de la page d’au moins ce facteur. */
 export const FACTEUR_FORMAT = 1.2;
-/** Un format déjà proposé n’est pas reproposé avant ce nombre de jours. */
+/** Un format encore ouvert n’est jamais reproposé ; une fois fermé, il peut revenir après ce nombre de jours. */
 export const JOURS_ENTRE_IDEES_FORMAT = 14;
 
 const FUSEAU = 'Indian/Antananarivo';
@@ -51,7 +51,8 @@ function dateCourte(d: Date): string {
 export function titreIdeePercee(s: Pick<SourcePercee, 'accroche' | 'format'>): string {
   const propre = s.accroche.replace(/\s+/g, ' ').trim();
   if (propre === '') return `Reprendre le format « ${s.format ?? 'à compléter'} » qui a percé`;
-  const court = propre.length > 60 ? `${propre.slice(0, 59).trimEnd()}…` : propre;
+  const lettres = Array.from(propre);
+  const court = lettres.length > 60 ? `${lettres.slice(0, 59).join('').trimEnd()}…` : propre;
   return `Reprendre « ${court} »`;
 }
 
@@ -183,7 +184,13 @@ export async function genererIdeesAutomatiques(maintenant: Date = new Date(), q:
   );
   const ouvertesParPage = new Map(ouvertes.map((r) => [r.page_id, r.nombre] as const));
 
-  const candidates: IdeeGeneree[] = [...ideesPercees(sources)];
+  // Une publication percée ne donne jamais plus d’une idée : celles qui en ont déjà une sont écartées avant le classement,
+  // pour que les suivantes entrent dans le top de chaque page au lieu d’être bloquées par les anciennes.
+  const { rows: dejaSources } = await q.query<{ source_post_id: string }>(
+    `SELECT source_post_id FROM ideas WHERE source_post_id IS NOT NULL`,
+  );
+  const dejaIdee = new Set(dejaSources.map((r) => r.source_post_id));
+  const candidates: IdeeGeneree[] = [...ideesPercees(sources.filter((s) => !dejaIdee.has(s.postId)))];
   // Un seul format par page et par passe : celui qui dépasse le plus la médiane de sa page.
   const meilleurFormat = new Map<string, { idee: IdeeGeneree; ratio: number }>();
   for (const f of formats) {
@@ -210,7 +217,7 @@ export async function genererIdeesAutomatiques(maintenant: Date = new Date(), q:
            SELECT $1, $2, $3, $4, $5, 'idee', 'agent'
             WHERE NOT EXISTS (
               SELECT 1 FROM ideas WHERE origine = 'agent' AND page_id = $3 AND titre = $1
-                AND created_at > now() - make_interval(days => $6::int))`,
+                AND (statut = 'idee' OR created_at > now() - make_interval(days => $6::int)))`,
           [idee.titre, idee.description, idee.pageId, idee.format, idee.objectif, JOURS_ENTRE_IDEES_FORMAT],
         );
     if ((resultat.rowCount ?? 0) > 0) {

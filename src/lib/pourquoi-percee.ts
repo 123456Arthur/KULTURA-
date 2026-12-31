@@ -253,7 +253,12 @@ function verdictDe(taux: number | null, ref: Reference): { verdict: Verdict; rat
  * Analyse d'une publication par rapport aux autres publications de la même page.
  * Les facteurs neutres ne sont pas listés : seuls les atouts, les points faibles et les données à compléter le sont.
  */
-export function analyserPublication(p: EntreePublication, ref: Reference, image: ImageAnalysee | null = null): Analyse {
+export function analyserPublication(
+  p: EntreePublication,
+  ref: Reference,
+  image: ImageAnalysee | null = null,
+  options: { avecImage?: boolean } = {},
+): Analyse {
   const { verdict, ratio } = verdictDe(p.taux, ref);
   const heure = heureLocale(p.publieLe);
   const jour = jourLocal(p.publieLe);
@@ -270,7 +275,7 @@ export function analyserPublication(p: EntreePublication, ref: Reference, image:
       : comparaisonCreneau('format', 'Format', `au format ${p.format}`, ref.parFormat.get(p.format), ref.tauxMedian),
     hashtags(p.legende),
     emojis(p.legende),
-    ...(image ? facteursImage(image.stats, image.origine) : [FACTEUR_IMAGE_ABSENTE]),
+    ...(options.avecImage === false ? [] : image ? facteursImage(image.stats, image.origine) : [FACTEUR_IMAGE_ABSENTE]),
   ];
   const facteurs = tous.filter((f) => f.statut !== 'neutre');
 

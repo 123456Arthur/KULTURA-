@@ -53,7 +53,13 @@ export async function chargerExpertPage(code: string, jours: string | undefined)
             m.likes, m.comments, m.shares, m.impressions, m.views,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo
        FROM posts p
-       LEFT JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+       LEFT JOIN LATERAL (
+        SELECT ms.likes, ms.comments, ms.shares, ms.impressions, ms.views
+          FROM metric_snapshots ms
+         WHERE ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
+         ORDER BY (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC
+         LIMIT 1
+      ) m ON true
       WHERE p.page_id = $1
         AND ($3::int IS NULL OR p.published_at >= now() - make_interval(days => $3::int))
       ORDER BY p.published_at`,
@@ -171,7 +177,10 @@ export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
     const legende = String(ligne.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
     const contexte = `page ${ligne.page_code}, format ${ligne.format ?? 'non renseigné'}, légende : ${legende || 'aucune'}`;
     const resultat = await analyserImageIA({ octets: Buffer.from(ligne.contenu), mime: ligne.mime, contexte });
-    await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'analyse_ia', $2)`, [s.userId, id]);
+    // Journal seulement quand l’IA a répondu : un refus (clé absente, image trop lourde) n’est pas tracé.
+    if (resultat.statut === 'ok') {
+      await db().query(`INSERT INTO audit_logs (user_id, action, cible) VALUES ($1, 'analyse_ia', $2)`, [s.userId, id]);
+    }
     return resultat;
   });
 

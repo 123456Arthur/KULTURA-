@@ -50,7 +50,8 @@ export function objectifEnRetardActif(objectif: Objectif, joursDeReleves: number
 export function extraitAccroche(texte: string | null): string {
   const propre = (texte ?? '').replace(/\s+/g, ' ').trim();
   if (propre === '') return 'À compléter';
-  return propre.length > 80 ? `${propre.slice(0, 79).trimEnd()}…` : propre;
+  const lettres = Array.from(propre);
+  return lettres.length > 80 ? `${lettres.slice(0, 79).join('').trimEnd()}…` : propre;
 }
 
 function moyenneDe(valeurs: number[]): number {
@@ -107,9 +108,9 @@ export function solutionAlerte(type: string): string {
     case 'page_silencieuse':
       return 'Vérifiez sur Facebook que la page publie encore. Si elle publie et que rien n’apparaît ici, contrôlez son jeton Meta (Réglages). L’alerte se ferme à la prochaine publication détectée.';
     case 'objectif_en_retard':
-      return 'Repérez les jours et les formats qui font monter la courbe (Expert → Abonnés et formats), reproduisez-les, ou ajustez la date cible dans Réglages si l’objectif a changé.';
+      return 'Repérez les jours et les formats qui font monter la courbe (Expert → Abonnés et percées), reproduisez-les, ou ajustez la date cible dans Réglages si l’objectif a changé.';
     case 'publication_forte':
-      return `Ouvrez la publication et lisez « Pourquoi ça a percé ». La boîte à idées propose déjà une idée à partir d’elle. Cette alerte se ferme seule après ${JOURS_ALERTE_FORTE} jours.`;
+      return `Ouvrez la publication et lisez « Pourquoi ça a percé ». L’agent d’idées en tire une idée à la prochaine collecte, si elle n’en a pas déjà une. Cette alerte se ferme seule après ${JOURS_ALERTE_FORTE} jours.`;
     case 'capture_tardive':
       return 'Aucune action : la mesure de la publication a été prise. L’alerte se ferme automatiquement.';
     case 'donnee_indisponible':

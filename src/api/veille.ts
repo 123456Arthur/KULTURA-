@@ -97,7 +97,7 @@ export function enregistrerVeille(app: FastifyInstance, exiger: Exiger): void {
         likes: r.likes,
         comments: r.comments,
         shares: r.shares,
-        abonnes: r.abonnes_au_moment ?? r.followers,
+        abonnes: r.abonnes_au_moment,
       }),
     }));
   });
@@ -145,7 +145,8 @@ export function enregistrerVeille(app: FastifyInstance, exiger: Exiger): void {
     )).rows[0];
     if (!cible) return reply.code(404).send({ erreur: 'Publication introuvable' });
 
-    const abonnes = (cible.abonnes_au_moment ?? cible.followers) as number | null;
+    // Sans abonnés du moment, le taux reste absent : on ne calcule jamais avec les abonnés actuels.
+    const abonnes = cible.abonnes_au_moment as number | null;
     const taux = tauxConcurrent({ likes: cible.likes, comments: cible.comments, shares: cible.shares, abonnes });
     const { rows: autres } = await db().query(
       `SELECT cp.publie_le, cp.format, cp.likes, cp.comments, cp.shares, cp.abonnes_au_moment, c.followers
@@ -155,7 +156,7 @@ export function enregistrerVeille(app: FastifyInstance, exiger: Exiger): void {
     );
     const references: LignePourReference[] = [];
     for (const r of autres) {
-      const t = tauxConcurrent({ likes: r.likes, comments: r.comments, shares: r.shares, abonnes: r.abonnes_au_moment ?? r.followers });
+      const t = tauxConcurrent({ likes: r.likes, comments: r.comments, shares: r.shares, abonnes: r.abonnes_au_moment });
       if (t !== null) references.push({ publieLe: new Date(r.publie_le), format: r.format, taux: t });
     }
 
@@ -171,6 +172,7 @@ export function enregistrerVeille(app: FastifyInstance, exiger: Exiger): void {
       },
       construireReference(references),
       null,
+      { avecImage: false },
     );
     return {
       publication: { id: cible.id, concurrent: cible.nom, url: cible.url, publie_le: cible.publie_le, taux },

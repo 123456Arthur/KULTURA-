@@ -41,7 +41,7 @@ function texte(v: unknown, nom: string, min: number, max: number, optionnel: boo
 }
 
 function entier(v: unknown, nom: string): Resultat<number | null> {
-  if (v === undefined || v === null || v === '') return { ok: true, valeur: null };
+  if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) return { ok: true, valeur: null };
   const n = typeof v === 'string' ? Number(v.trim()) : v;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_ENTIER) {
     return { ok: false, erreur: `${nom} : nombre entier positif attendu.` };
@@ -81,8 +81,10 @@ export function validerConcurrent(b: Record<string, unknown>, domainesConnus: re
 export function validerPublicationConcurrente(b: Record<string, unknown>): Resultat<PublicationConcurrenteSaisie> {
   const url = lien(b.url);
   if (!url.ok) return url;
-  if (typeof b.publie_le !== 'string' || Number.isNaN(new Date(b.publie_le).getTime())) {
-    return { ok: false, erreur: 'Date de publication : date et heure attendues (ex. 2026-12-28T19:30).' };
+  const dateTexte = typeof b.publie_le === 'string' ? b.publie_le.trim() : '';
+  // Sans fuseau, le serveur lirait l’heure dans son propre fuseau (UTC sur Render) : le fuseau est obligatoire.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(dateTexte) || Number.isNaN(new Date(dateTexte).getTime())) {
+    return { ok: false, erreur: 'Date de publication : date, heure et fuseau attendus (ex. 2026-12-28T19:30+03:00).' };
   }
   const format = texte(b.format, 'Format', 1, 20, true);
   if (!format.ok) return format;
@@ -105,7 +107,7 @@ export function validerPublicationConcurrente(b: Record<string, unknown>): Resul
     ok: true,
     valeur: {
       url: url.valeur,
-      publieLe: new Date(b.publie_le),
+      publieLe: new Date(dateTexte),
       format: format.valeur,
       accroche: accroche.valeur,
       likes: likes.valeur,

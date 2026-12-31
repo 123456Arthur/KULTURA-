@@ -1,5 +1,4 @@
 // Lecture des pixels d’une image enregistrée (sharp). Calculs sur une version réduite à 800 px de large.
-import sharp from 'sharp';
 import type { StatsImage } from './image-facteurs';
 
 const LARGEUR_ANALYSE = 800;
@@ -7,6 +6,8 @@ const PIXELS_MAX = 80_000_000;
 
 /** Mesure luminosité, contraste et netteté d’une image. Lève une erreur si les octets ne sont pas une image. */
 export async function mesurerImage(octets: Buffer): Promise<StatsImage> {
+  // Chargement à la demande : si le module natif ne charge pas, le reste de l’API démarre quand même.
+  const { default: sharp } = await import('sharp');
   const meta = await sharp(octets, { limitInputPixels: PIXELS_MAX }).metadata();
   // Une rotation EXIF de 90° (orientations 5 à 8) inverse largeur et hauteur.
   const pivote = meta.orientation !== undefined && meta.orientation >= 5 && meta.orientation <= 8;

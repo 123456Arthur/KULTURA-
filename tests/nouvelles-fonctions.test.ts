@@ -156,8 +156,8 @@ describe('veille concurrentielle : saisie et taux', () => {
 
   it('exige une date pour une publication concurrente et un format connu', () => {
     expect(validerPublicationConcurrente({ likes: 3 }).ok).toBe(false);
-    expect(validerPublicationConcurrente({ publie_le: '2026-12-28T19:30', format: 'film' }).ok).toBe(false);
-    const ok = validerPublicationConcurrente({ publie_le: '2026-12-28T19:30', format: 'photo', likes: '12', comments: 3, shares: null });
+    expect(validerPublicationConcurrente({ publie_le: '2026-12-28T19:30+03:00', format: 'film' }).ok).toBe(false);
+    const ok = validerPublicationConcurrente({ publie_le: '2026-12-28T19:30+03:00', format: 'photo', likes: '12', comments: 3, shares: null });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.valeur.likes).toBe(12);
   });
