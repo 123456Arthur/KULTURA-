@@ -34,6 +34,7 @@ import { enregistrerExpert } from './expert';
 import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
 import { mesurerImage } from '../lib/image-stats';
 import { enregistrerVeille } from './veille';
+import { enregistrerAtelier } from './atelier';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
 import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
 import {
@@ -331,6 +332,12 @@ app.get('/api/posts', async (req, reply) => {
   return rows;
 });
 
+/** Pourcentage signé et arrondi : -0,4 s’affiche « 0 », jamais « -0 ». */
+const pourcentageSigne = (v: number): string => {
+  const r = Math.round(v) || 0;
+  return r > 0 ? `+${r}` : `${r}`;
+};
+
 /** Classement des publications ayant le plus marché, avec explication factuelle. */
 app.get('/api/posts/top', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
@@ -338,16 +345,24 @@ app.get('/api/posts/top', async (req, reply) => {
     `SELECT p.id, p.published_at, p.permalink, p.format, pg.nom AS page_nom, pg.code AS page_code,
             CASE WHEN p.media_url LIKE 'https://%' THEN p.media_url END AS media_url,
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
-            m.likes, m.comments, m.shares, m.reach, m.engagement_rate,
-            (COALESCE(m.likes, 0) + COALESCE(m.comments, 0) + COALESCE(m.shares, 0)) AS interactions,
+            p.caption, m.likes, m.comments, m.shares, m.views, m.impressions, m.reach, m.engagement_rate,
+            m.followers_at_capture, m.captured_at, m.type_capture,
+            CASE WHEN m.likes IS NULL OR m.comments IS NULL THEN NULL ELSE m.likes + m.comments + COALESCE(m.shares, 0) END AS interactions,
             AVG(m.engagement_rate) OVER (PARTITION BY p.page_id) AS engagement_moyen_page,
-            AVG(COALESCE(m.likes, 0) + COALESCE(m.comments, 0) + COALESCE(m.shares, 0)) OVER (PARTITION BY p.page_id) AS interactions_moyennes_page,
+            AVG(CASE WHEN m.likes IS NULL OR m.comments IS NULL THEN NULL ELSE m.likes + m.comments + COALESCE(m.shares, 0) END) OVER (PARTITION BY p.page_id) AS interactions_moyennes_page,
             COUNT(*) OVER (PARTITION BY p.page_id, p.format) AS nb_meme_format
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
-       JOIN metric_snapshots m ON m.post_id = p.id AND m.type_capture IN ('J+36h', 'import')
+       JOIN LATERAL (
+         SELECT ms.likes, ms.comments, ms.shares, ms.views, ms.impressions, ms.reach, ms.engagement_rate,
+                ms.followers_at_capture, ms.captured_at, ms.type_capture
+           FROM metric_snapshots ms
+          WHERE ms.post_id = p.id AND ms.type_capture IN ('J+36h', 'import')
+          ORDER BY (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC
+          LIMIT 1
+       ) m ON true
       WHERE m.likes IS NOT NULL OR m.engagement_rate IS NOT NULL
-      ORDER BY m.engagement_rate DESC NULLS LAST, interactions DESC, m.reach DESC NULLS LAST
+      ORDER BY m.engagement_rate DESC NULLS LAST, interactions DESC NULLS LAST, m.reach DESC NULLS LAST
       LIMIT 20`,
   );
   return rows.map((r) => {
@@ -355,13 +370,14 @@ app.get('/api/posts/top', async (req, reply) => {
     const taux = r.engagement_rate === null ? null : Number(r.engagement_rate);
     const moyenne = r.engagement_moyen_page === null ? null : Number(r.engagement_moyen_page);
     const ecart = taux !== null && moyenne !== null && moyenne > 0 ? ((taux / moyenne) - 1) * 100 : null;
-    const formatTexte = r.format ?? 'À compléter';
+    // Le format n’est cité que s’il est connu : sans lui, l’explication ne mentionne aucun format.
+    const formatTexte = r.format ? `, format ${r.format}` : '';
     let explication: string;
     if (ecart !== null) {
-      explication = `${ecart >= 0 ? '+' : ''}${ecart.toFixed(0)} % d’engagement par rapport à la moyenne de la page, format ${formatTexte}.`;
-    } else if (r.likes !== null && r.comments !== null && r.shares !== null && r.interactions_moyennes_page && Number(r.interactions_moyennes_page) > 0) {
+      explication = `${pourcentageSigne(ecart)} % d’engagement par rapport à la moyenne de la page${formatTexte}.`;
+    } else if (r.likes !== null && r.comments !== null && r.interactions !== null && r.interactions_moyennes_page && Number(r.interactions_moyennes_page) > 0) {
       const ecartInter = ((Number(r.interactions) / Number(r.interactions_moyennes_page)) - 1) * 100;
-      explication = `${ecartInter >= 0 ? '+' : ''}${ecartInter.toFixed(0)} % d’interactions (réactions, commentaires, partages) par rapport à la moyenne de la page, format ${formatTexte}. Taux d’engagement non calculé : nombre d’abonnés inconnu à la mesure.`;
+      explication = `${pourcentageSigne(ecartInter)} % d’interactions (réactions, commentaires, partages) par rapport à la moyenne de la page${formatTexte}. Taux d’engagement non calculé : nombre d’abonnés inconnu à la mesure.`;
     } else {
       explication = 'À compléter : pas encore assez de publications mesurées sur cette page pour comparer.';
     }
@@ -878,6 +894,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 });
 
 enregistrerExpert(app, exiger);
+enregistrerAtelier(app, exiger);
 enregistrerComptes(app, exiger);
 enregistrerReinitialisation(app);
 enregistrerSecurite(app, exiger);

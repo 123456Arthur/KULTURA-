@@ -68,7 +68,7 @@ export function decimalFr(n: number, decimales = 1): string {
   return n.toFixed(decimales).replace('.', ',');
 }
 
-const MOTS_APPEL = /(comment|partag|dites|écrivez|ecrivez|cliquez|inscrivez|tagg|donnez|votre avis|participez)/i;
+export const MOTS_APPEL = /(comment|partag|dites|écrivez|ecrivez|cliquez|inscrivez|tagg|donnez|votre avis|participez)/i;
 
 /**
  * Gains d'abonnés par jour calendaire, à partir des relevés (le premier jour n'a pas de gain).

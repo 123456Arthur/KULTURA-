@@ -1,0 +1,328 @@
+/* Atelier de texte : repères, accroches qui ont percé, rédaction assistée.
+   Couleurs et formes viennent du thème (styles.css) : rien n’est codé en dur, sauf le filet tricolore « livrée ». */
+
+.atelier-chiffres-base {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 4px;
+}
+
+.atelier-section {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.atelier-section-tete h2 {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.atelier-section-tete p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.atelier-sous-titre {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--texte-2);
+}
+
+.atelier-cartes,
+.atelier-videos,
+.atelier-phrases {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.atelier-carte,
+.atelier-bloc {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  animation: atelier-apparait 420ms ease-out both;
+}
+
+/* Filet tricolore de la livrée, en haut de chaque carte : l’accent visuel de l’atelier. */
+.atelier-carte::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  border-radius: var(--rayon) var(--rayon) 0 0;
+  background: var(--livree);
+}
+
+.atelier-meta {
+  font-size: 0.8rem;
+  color: var(--discret);
+}
+
+.atelier-citation {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.08rem;
+  line-height: 1.4;
+  color: var(--texte);
+  overflow-wrap: anywhere;
+}
+
+.atelier-chiffres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.85rem;
+  color: var(--texte-2);
+}
+
+.atelier-chiffres strong {
+  color: var(--texte);
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.atelier-copier {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--bleu);
+  background: transparent;
+  color: var(--bleu-fonce);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.atelier-copier:hover {
+  background: var(--bleu);
+  color: #fff;
+}
+
+.atelier-copier:active {
+  transform: scale(0.97);
+}
+
+.atelier-lien {
+  font-size: 0.85rem;
+  color: var(--bleu-fonce);
+}
+
+.atelier-reperes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.atelier-repere {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--rayon);
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+}
+
+.atelier-repere-libelle {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.atelier-repere-valeur {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-repere.hausse .atelier-repere-valeur {
+  color: var(--vert);
+}
+
+.atelier-repere.baisse .atelier-repere-valeur {
+  color: var(--rouge);
+}
+
+.atelier-repere.attente .atelier-repere-valeur {
+  color: var(--discret);
+  font-weight: 600;
+}
+
+.atelier-barre {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bordure);
+  overflow: hidden;
+}
+
+.atelier-barre span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--vert);
+  transition: width 600ms ease-out;
+}
+
+.atelier-repere.baisse .atelier-barre span {
+  background: var(--rouge);
+}
+
+.atelier-repere-detail {
+  grid-column: 1 / -1;
+  font-size: 0.82rem;
+  color: var(--discret);
+  line-height: 1.5;
+}
+
+.atelier-redaction,
+.atelier-form,
+.atelier-propositions {
+  display: grid;
+  gap: 12px;
+}
+
+.atelier-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  resize: vertical;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+}
+
+.atelier-form-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.atelier-format {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.atelier-format select {
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+}
+
+.atelier-form-ligne button {
+  margin-left: auto;
+}
+
+.atelier-form-ligne button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.atelier-avertissement {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--rayon);
+  border: 1px dashed var(--jaune);
+  background: color-mix(in srgb, var(--jaune) 14%, transparent);
+}
+
+.atelier-avertissement p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.atelier-liste {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.atelier-bloc p {
+  margin: 0;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.atelier-fin {
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+@keyframes atelier-apparait {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .atelier-chiffres-base {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .atelier-cartes,
+  .atelier-videos,
+  .atelier-phrases {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .atelier-form-ligne button {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atelier-carte,
+  .atelier-bloc {
+    animation: none;
+  }
+
+  .atelier-barre span,
+  .atelier-copier {
+    transition: none;
+  }
+}

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ExternalLink, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
 import { A_COMPLETER, api, dateLocale, nombre, tauxEng } from '../api';
 import { Entete, Erreur, Vide, useDonnees } from '../ui';
+import { PanneauAnalyseConcurrent, type ReponseAnalyseConcurrent } from '../veille/PanneauAnalyseConcurrent';
 import type { PageCarte } from '../CartePage';
 import {
   AnalyseConcurrent,
@@ -199,6 +200,16 @@ function CarteConcurrent({ c, peutEcrire, onModifier, onSupprimer }: {
   const [panneauOuvert, setPanneauOuvert] = useState(false);
   const [ajoutOuvert, setAjoutOuvert] = useState(false);
   const [analyseMeilleureOuverte, setAnalyseMeilleureOuverte] = useState(false);
+  const [analyseOuverte, setAnalyseOuverte] = useState(false);
+  const analyse = useDonnees<ReponseAnalyseConcurrent>(
+    analyseOuverte ? `/competitors/${encodeURIComponent(c.id)}/analyse` : null,
+  );
+
+  // Après un ajout, une modification ou une suppression : la liste et l’analyse se rechargent ensemble.
+  const rechargerTout = () => {
+    publications.recharger();
+    analyse.recharger();
+  };
 
   const liste = publications.donnees;
   // La meilleure publication suivie : la plus forte en taux d’engagement, quand le taux est calculable.
@@ -252,6 +263,9 @@ function CarteConcurrent({ c, peutEcrire, onModifier, onSupprimer }: {
       </div>
 
       <div className="ligne-action">
+        <button type="button" className="secondaire" aria-expanded={analyseOuverte} onClick={() => setAnalyseOuverte((v) => !v)}>
+          {analyseOuverte ? 'Masquer l’analyse et les pistes' : 'Analyse et pistes'}
+        </button>
         <button type="button" className="secondaire" aria-expanded={panneauOuvert} onClick={() => setPanneauOuvert((v) => !v)}>
           {panneauOuvert ? 'Masquer les publications' : 'Gérer les publications'}
         </button>
@@ -262,16 +276,18 @@ function CarteConcurrent({ c, peutEcrire, onModifier, onSupprimer }: {
         )}
       </div>
 
+      {analyseOuverte && <PanneauAnalyseConcurrent reponse={analyse.donnees} erreur={analyse.erreur} />}
+
       {panneauOuvert && liste && (
         <div className="concurrent-panneau">
-          <ListePublications publications={liste} recharger={publications.recharger} peutEcrire={peutEcrire} />
+          <ListePublications publications={liste} recharger={rechargerTout} peutEcrire={peutEcrire} />
           {peutEcrire && !ajoutOuvert && (
             <button type="button" onClick={() => setAjoutOuvert(true)}><Plus size={16} aria-hidden="true" /> Ajouter une publication</button>
           )}
           {peutEcrire && ajoutOuvert && (
             <FormulairePublication
               concurrentId={c.id}
-              surAjout={() => { setAjoutOuvert(false); publications.recharger(); }}
+              surAjout={() => { setAjoutOuvert(false); rechargerTout(); }}
               annuler={() => setAjoutOuvert(false)}
             />
           )}

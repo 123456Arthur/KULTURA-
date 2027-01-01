@@ -211,7 +211,7 @@ export function FormulairePublication({ concurrentId, surAjout, annuler }: {
         </label>
         <label className="champ">
           Partages
-          <input type="number" min={0} inputMode="numeric" value={shares} onChange={(e) => setShares(e.target.value)} />
+          <input type="number" min={0} inputMode="numeric" value={shares} placeholder="0 s’il n’y en a pas" onChange={(e) => setShares(e.target.value)} />
         </label>
       </div>
       <div className="deux">

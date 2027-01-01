@@ -3,7 +3,11 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../lib/db';
 import { construireReference, analyserPublication, type LignePourReference } from '../lib/pourquoi-percee';
+import { analyserConcurrent } from '../lib/veille-analyse';
 import { tauxConcurrent, validerConcurrent, validerPublicationConcurrente } from '../lib/veille';
+import { chargerAtelier } from './atelier';
+
+const nombreOuNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administrateur') => any;
 const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,6 +132,49 @@ export function enregistrerVeille(app: FastifyInstance, exiger: Exiger): void {
     const { rowCount } = await db().query(`DELETE FROM competitor_posts WHERE id = $1`, [id]);
     if (!rowCount) return reply.code(404).send({ erreur: 'Publication introuvable' });
     return { ok: true };
+  });
+
+  // Analyse d’un concurrent : chiffres saisis, meilleure publication et pistes à copier ou à améliorer.
+  // Les pistes viennent de notre page du même domaine ; sans comparaison fiable, elles restent « À compléter ».
+  app.get('/api/competitors/:id/analyse', async (req, reply) => {
+    if (!exiger(req, reply, 'lecteur')) return;
+    const { id } = req.params as { id: string };
+    if (!REGEX_UUID.test(id)) return reply.code(404).send({ erreur: 'Concurrent introuvable' });
+    const concurrent = (await db().query(`SELECT id, nom, domaine, followers FROM competitors WHERE id = $1`, [id])).rows[0];
+    if (!concurrent) return reply.code(404).send({ erreur: 'Concurrent introuvable' });
+    const { rows } = await db().query(
+      `SELECT id, publie_le, format, accroche, url, likes, comments, shares, abonnes_au_moment
+         FROM competitor_posts
+        WHERE competitor_id = $1 AND publie_le IS NOT NULL
+        ORDER BY publie_le DESC
+        LIMIT 500`,
+      [id],
+    );
+    const pageDuDomaine = (await db().query<{ code: string }>(
+      `SELECT code FROM pages WHERE domaine = $1 AND lower(code) <> 'btc' AND lower(nom) NOT LIKE 'btc%' ORDER BY code LIMIT 1`,
+      [concurrent.domaine],
+    )).rows[0];
+    const atelier = pageDuDomaine ? await chargerAtelier(pageDuDomaine.code) : null;
+    const abonnesActuels = nombreOuNull(concurrent.followers);
+    const analyse = analyserConcurrent({
+      concurrent: { nom: String(concurrent.nom), abonnesActuels },
+      publications: rows.map((r) => ({
+        id: String(r.id),
+        publieeAt: new Date(r.publie_le).toISOString(),
+        format: r.format ?? null,
+        accroche: r.accroche ?? null,
+        lien: r.url ?? null,
+        likes: nombreOuNull(r.likes),
+        comments: nombreOuNull(r.comments),
+        shares: nombreOuNull(r.shares),
+        abonnesAuMoment: nombreOuNull(r.abonnes_au_moment),
+      })),
+      page: atelier ? { nom: atelier.page, donnees: atelier.donnees } : null,
+    });
+    return {
+      concurrent: { nom: String(concurrent.nom), domaine: String(concurrent.domaine), abonnesActuels },
+      analyse,
+    };
   });
 
   // Pourquoi cette publication concurrente a percé : même grille que pour nos publications, comparée aux autres

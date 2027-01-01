@@ -20,7 +20,7 @@ const Alertes = lazy(() => import('./pages/Alertes'));
 const Reglages = lazy(() => import('./pages/Reglages'));
 const Coach = lazy(() => import('./pages/Coach'));
 const Agents = lazy(() => import('./pages/Agents'));
-const Studio = lazy(() => import('./pages/Studio'));
+const StudioContenu = lazy(() => import('./pages/StudioContenu'));
 const Rapports = lazy(() => import('./pages/Rapports'));
 const RapportPage = lazy(() => import('./pages/Rapports').then((m) => ({ default: m.RapportPage })));
 import { EcranChangementMotDePasse } from './pages/MonCompte';
@@ -40,7 +40,7 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
     { to: '/publications', libelle: 'Publications', icone: <Images /> },
     { to: '/coach', libelle: 'Mon coach', icone: <Target /> },
     { to: '/agents', libelle: 'Agents IA', icone: <Bot /> },
-    { to: '/studio', libelle: 'Studio visuel', icone: <Palette /> },
+    { to: '/studio', libelle: 'Studio de contenu', icone: <Palette /> },
     { to: '/classement', libelle: 'Classement', icone: <Trophy /> },
     { to: '/idees', libelle: 'Idées', icone: <Lightbulb /> },
     { to: '/concurrents', libelle: 'Veille', icone: <Radar /> },
@@ -86,7 +86,7 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
             <Route path="/publications" element={<Publications />} />
             <Route path="/coach" element={<Coach />} />
             <Route path="/agents" element={<Agents />} />
-            <Route path="/studio" element={<Studio />} />
+            <Route path="/studio" element={<StudioContenu role={role} />} />
             <Route path="/classement" element={<Top />} />
             <Route path="/idees" element={<Idees role={role} />} />
             <Route path="/concurrents" element={<Concurrents role={role} />} />

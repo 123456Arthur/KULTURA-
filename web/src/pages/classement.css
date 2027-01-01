@@ -1,0 +1,64 @@
+/* Classement : statistiques complètes d’une publication, ouvertes à la demande. */
+
+.classement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.classement-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  animation: classement-deplie 320ms ease-out both;
+}
+
+.classement-stats > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.classement-stats dt {
+  font-size: 0.78rem;
+  color: var(--discret);
+}
+
+.classement-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.classement-stats-lien {
+  grid-column: 1 / -1;
+}
+
+@keyframes classement-deplie {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .classement-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .classement-stats {
+    animation: none;
+  }
+}
