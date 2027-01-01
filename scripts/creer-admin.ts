@@ -6,7 +6,7 @@
 //      REINITIALISER_PROPRIETAIRE=oui, avec ADMIN_EMAIL = adresse du propriétaire et un nouvel ADMIN_MOT_DE_PASSE.
 //      Le propriétaire devra le remplacer à la connexion. Supprime REINITIALISER_PROPRIETAIRE ensuite.
 // Variables : ADMIN_EMAIL, ADMIN_NOM, ADMIN_MOT_DE_PASSE (12 caractères minimum), DATABASE_URL, NOUVELLE_BASE_URL si elle existe.
-import { randomBytes, scryptSync } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync } from 'node:crypto';
 import pg from 'pg';
 import { baseActive, optionsConnexion } from '../src/lib/base';
 
@@ -48,6 +48,27 @@ if (reinitialiserProprietaire) {
   if (rows.length === 0) {
     await terminer(1, 'REINITIALISER_PROPRIETAIRE : ADMIN_EMAIL ne correspond pas au propriétaire du site.');
   }
+  // Une seule fois par mot de passe : si la variable reste dans Render, les redémarrages suivants
+  // ne remplacent pas le mot de passe choisi ensuite dans l'application. L'empreinte est une HMAC
+  // à clé secrète : le mot de passe n'est jamais stocké, même haché sans sel.
+  const cleEmpreinte = process.env.SESSION_SECRET ?? process.env.TOKEN_ENCRYPTION_KEY ?? '';
+  if (cleEmpreinte.length < 32) {
+    await terminer(1, 'REINITIALISER_PROPRIETAIRE : SESSION_SECRET est requis pour n’appliquer la réinitialisation qu’une fois.');
+  }
+  const empreinte = createHmac('sha256', cleEmpreinte).update(`${email}\n${ADMIN_MOT_DE_PASSE}`).digest('hex');
+  const dejaFaite = await client.query(
+    `SELECT 1 FROM sante WHERE cle = 'reinitialisation_proprietaire' AND valeur = $1`,
+    [empreinte],
+  );
+  if (dejaFaite.rows.length > 0) {
+    await terminer(0, 'Réinitialisation du propriétaire déjà appliquée avec ce mot de passe : rien à faire. ' +
+      'Supprime REINITIALISER_PROPRIETAIRE et ADMIN_MOT_DE_PASSE dans Render.');
+  }
+  await client.query(
+    `INSERT INTO sante (cle, valeur) VALUES ('reinitialisation_proprietaire', $1)
+     ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur, maj_le = now()`,
+    [empreinte],
+  );
   await client.query(
     `UPDATE users SET password_hash = $2, doit_changer_mot_de_passe = true, actif = true WHERE id = $1`,
     [rows[0].id, hash],
