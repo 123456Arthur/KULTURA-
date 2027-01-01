@@ -84,6 +84,38 @@ describe('classeur Excel de l’export', () => {
     ]);
   });
 
+  it('ajoute Cap 2027, Leviers et Programme après le tableau de bord, avec l’état réel de la page', async () => {
+    const avecCap: DonneesExport = {
+      ...donnees,
+      cap: [{
+        code: 'natiora-kely', nom: 'Natiora Kely', actuel: 1992, cible: 6300, dateCible: '2027-12-31', requis: 0.101, observe: 0.131,
+        verdict: 'en_avance', projection: 8646, paliers: [{ jour: '2027-03-31', abonnes: 2640 }, { jour: '2027-12-31', abonnes: 6300 }],
+        leviers: [{ niveau: 'alerte', titre: 'Pas assez de Reels', constat: '12 % de vidéos.', action: 'Visez 2 Reels par semaine.', repere: 'Socialinsider 2026.' }],
+      }],
+      programmes: [{
+        code: 'natiora-kely', nom: 'Natiora Kely', lundi: '2027-01-04', dimanche: '2027-01-10', abonnesSemaine: 83, total: 1, reels: 1, albums: 0, photos: 0,
+        creneaux: [{ jour: '2027-01-04', heure: 13, horaire: 'fixe', format: 'reel', sujet: 'Reel qui refait « 𝗧𝗢𝗠𝗕𝗔𝗡 »', pourquoi: 'Entre 12 h et 15 h.' }],
+      }],
+    };
+    const wb = await relire(await construireClasseurPilotage(avecCap));
+    expect(wb.worksheets.map((ws) => ws.name).slice(0, 4)).toEqual(['Tableau de bord', 'Cap 2027', 'Leviers', 'Programme']);
+    const cap = wb.getWorksheet('Cap 2027');
+    expect(cap?.getCell(6, 1).value).toBe('Natiora Kely');
+    expect(cap?.getCell(6, 7).value).toBe('En avance');
+    expect(Number(cap?.getCell(6, 6).value)).toBeCloseTo(0.131 / 0.101, 5);
+    expect(wb.getWorksheet('Leviers')?.getCell(6, 5).value).toBe('Visez 2 Reels par semaine.');
+    const prog = wb.getWorksheet('Programme');
+    expect(String(prog?.getCell(6, 1).value)).toContain('+83 abonnés');
+    expect(prog?.getCell(7, 3).value).toBe('13 h');
+    expect(prog?.getCell(7, 5).value).toBe('Reel qui refait « TOMBAN »');
+    // Le tableau de bord prend l'état Cap 2027, pas l'ancien statut.
+    const tb = wb.getWorksheet('Tableau de bord');
+    const valeurs: unknown[] = [];
+    tb?.eachRow((ligne) => ligne.eachCell((c) => valeurs.push(c.value)));
+    expect(valeurs).toContain('En avance');
+    expect(valeurs).not.toContain('Dans les temps');
+  });
+
   it('ajoute la feuille Évolution : un relevé par ligne, « Donnée indisponible » quand Meta ne fournit pas la valeur', async () => {
     const releves: ReleveExport[] = [
       {

@@ -96,7 +96,39 @@ export type AlerteExport = {
 
 export type Miniature = { mime: string; contenu: Buffer };
 
+/** Cap 2027 d'une page : situation au jour de l'export (pas sur la période). */
+export type CapExport = {
+  code: string;
+  nom: string;
+  actuel: number | null;
+  cible: number | null;
+  dateCible: string | null;
+  requis: number | null;
+  observe: number | null;
+  verdict: string;
+  projection: number | null;
+  paliers: { jour: string; abonnes: number }[];
+  leviers: { niveau: string; titre: string; constat: string; action: string; repere: string }[];
+};
+
+/** Programme de la semaine à venir d'une page. */
+export type ProgrammeExport = {
+  code: string;
+  nom: string;
+  lundi: string;
+  dimanche: string;
+  abonnesSemaine: number | null;
+  total: number;
+  reels: number;
+  albums: number;
+  photos: number;
+  creneaux: { jour: string; heure: number | null; horaire: string; format: string; sujet: string; pourquoi: string }[];
+};
+
 export type DonneesExport = {
+  /** Cap 2027 et programme de la semaine : absents si le calcul a échoué (le reste du classeur reste complet). */
+  cap?: CapExport[];
+  programmes?: ProgrammeExport[];
   periode: PeriodeExport;
   genereLe: Date;
   pages: PageExport[];

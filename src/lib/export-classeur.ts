@@ -50,6 +50,26 @@ const TYPE_ALERTE: Record<string, string> = {
   publication_forte: 'Publication qui a fortement marché',
 };
 const STATUT_ALERTE: Record<string, string> = { ouverte: 'Ouverte', vue: 'Vue', resolue: 'Résolue' };
+/** État Cap 2027 (rythme réel ÷ rythme requis) : remplace l'ancien statut quand il est calculé. */
+const ETAT_CAP: Record<string, { libelle: string; fond: string; texte: string }> = {
+  atteint: { libelle: 'Objectif atteint', fond: 'FFDFF1E8', texte: 'FF1F5C46' },
+  en_avance: { libelle: 'En avance', fond: 'FFDFF1E8', texte: 'FF1F5C46' },
+  dans_le_rythme: { libelle: 'Dans le rythme', fond: 'FFDFF1E8', texte: 'FF1F5C46' },
+  a_accelerer: { libelle: 'À accélérer', fond: 'FFFBEFD2', texte: 'FF8F6410' },
+  en_retard: { libelle: 'En retard', fond: 'FFF7DED7', texte: 'FF9C3F27' },
+  a_completer: { libelle: A_COMPLETER, fond: 'FFEEF0EE', texte: 'FF6D7A73' },
+};
+const NIVEAU_LEVIER: Record<string, { libelle: string; fond: string; texte: string }> = {
+  alerte: { libelle: 'Priorité', fond: 'FFF7DED7', texte: 'FF9C3F27' },
+  attention: { libelle: 'À améliorer', fond: 'FFFBEFD2', texte: 'FF8F6410' },
+  succes: { libelle: 'Acquis', fond: 'FFDFF1E8', texte: 'FF1F5C46' },
+};
+const FORMAT_PROGRAMME: Record<string, { libelle: string; fond: string; texte: string }> = {
+  reel: { libelle: 'Reel', fond: 'FFF7DED7', texte: 'FF9C3F27' },
+  collaboration: { libelle: 'Reel en collaboration', fond: 'FFFBEFD2', texte: 'FF8F6410' },
+  album: { libelle: 'Album', fond: 'FFDFF1E8', texte: 'FF1F5C46' },
+  photo: { libelle: 'Photo', fond: 'FFEEF0EE', texte: 'FF4F5D56' },
+};
 const STATUT_OBJECTIF: Record<string, string> = {
   en_avance: 'En avance',
   dans_les_temps: 'Dans les temps',
@@ -128,7 +148,11 @@ const formatIso = (iso: string): string => {
   const [annee, mois, jour] = iso.split('-');
   return annee && mois && jour ? `${jour}/${mois}/${annee}` : iso;
 };
-const texteUnLigne = (texte: string | null): string => (texte ?? '').replace(/\s+/g, ' ').trim();
+/**
+ * Texte sur une ligne. Les lettres « stylisées » (𝗚𝗿𝗮𝘀, 𝘪𝘵𝘢𝘭𝘪𝘲𝘶𝘦…) deviennent des lettres normales (NFKC) :
+ * les polices d'Excel ne les ont pas toujours et elles s'affichent alors en carrés vides.
+ */
+const texteUnLigne = (texte: string | null): string => (texte ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const extrait = (texte: string, max = 90): string => {
   const propre = texteUnLigne(texte);
   return propre.length > max ? `${propre.slice(0, max).trimEnd()}…` : propre;
@@ -397,6 +421,19 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   wb.calcProperties = { ...wb.calcProperties, fullCalcOnLoad: true };
 
   const wsTb = wb.addWorksheet('Tableau de bord', { ...STYLE_FEUILLE, properties: { tabColor: { argb: COULEUR.vert } } });
+  // Cap 2027, leviers et programme : juste après le tableau de bord, car ce sont les feuilles qui servent à agir.
+  const cap = donnees.cap ?? [];
+  const programmes = donnees.programmes ?? [];
+  const capParCode = new Map(cap.map((c) => [c.code, c] as const));
+  const wsCap = cap.length > 0
+    ? wb.addWorksheet('Cap 2027', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }], properties: { tabColor: { argb: COULEUR.or } } })
+    : null;
+  const wsLev = cap.length > 0
+    ? wb.addWorksheet('Leviers', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }], properties: { tabColor: { argb: COULEUR.terre } } })
+    : null;
+  const wsProg = programmes.length > 0
+    ? wb.addWorksheet('Programme', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }], properties: { tabColor: { argb: COULEUR.vert } } })
+    : null;
   const wsPub = wb.addWorksheet('Publications', {
     views: [{ state: 'frozen', xSplit: 2, ySplit: 5, topLeftCell: 'C6', activeCell: 'C6', showGridLines: false }],
     properties: { tabColor: { argb: COULEUR.or } },
@@ -730,8 +767,10 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     const r = premiereLigne + i;
     wsTb.getRow(r).height = 32;
     const fond = COULEUR.blanc;
-    const statutLibelle = STATUT_OBJECTIF[page.statutObjectif] ?? A_COMPLETER;
-    const couleurStatut = {
+    const etatCap = capParCode.get(page.code);
+    const styleCap = etatCap ? (ETAT_CAP[etatCap.verdict] ?? ETAT_CAP.a_completer) : null;
+    const statutLibelle = styleCap ? styleCap.libelle : (STATUT_OBJECTIF[page.statutObjectif] ?? A_COMPLETER);
+    const couleurStatut = styleCap ? { fond: styleCap.fond, texte: styleCap.texte } : {
       en_avance: { fond: COULEUR.vertClair, texte: COULEUR.vertTexte },
       dans_les_temps: { fond: COULEUR.orClair, texte: COULEUR.orTexte },
       en_retard: { fond: COULEUR.terreClair, texte: COULEUR.terreTexte },
@@ -814,7 +853,8 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     lignesCles.push('Aucune publication sur la période choisie.');
   }
   for (const page of pagesLignes) {
-    const statut = STATUT_OBJECTIF[page.statutObjectif] ?? A_COMPLETER;
+    const etatCap = capParCode.get(page.code);
+    const statut = etatCap ? (ETAT_CAP[etatCap.verdict]?.libelle ?? A_COMPLETER) : (STATUT_OBJECTIF[page.statutObjectif] ?? A_COMPLETER);
     const abonnesTexte = page.abonnes === null ? INDISPONIBLE : `${fr(page.abonnes)} abonnés`;
     const progressionTexte = page.progression === null ? '' : ` (${fr(page.progression, 1)} %)`;
     lignesCles.push(`${page.nom} : ${abonnesTexte} sur ${fr(page.cible)} visés${progressionTexte}. Statut : ${statut}.`);
@@ -1244,6 +1284,111 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     wsAl.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + alertes.length, column: 6 } };
   }
 
+  // ------------------------------------------------------------ Cap 2027
+  if (wsCap) {
+    const datesPaliers = cap.find((c) => c.paliers.length > 0)?.paliers.map((p) => p.jour) ?? [];
+    const titres = ['Page', 'Abonnés', 'Cible', 'Requis / mois', 'Réel / mois', 'Rythme tenu', 'État', 'Projection à l’échéance', ...datesPaliers.map((j) => `Palier ${formatIso(j)}`)];
+    largeurs(wsCap, [30, 13, 13, 14, 14, 14, 17, 17, ...datesPaliers.map(() => 15)]);
+    miseEnPage(wsCap);
+    titreFeuille(wsCap, titres.length, 'Cap 2027 : le rythme à tenir',
+      `Situation au ${libelleDate(genereLe)}. Rythme tenu = croissance réelle (30 derniers jours) ÷ croissance requise pour la cible à l’échéance.`);
+    entetes(wsCap, 5, titres);
+    const ratio = (c: (typeof cap)[number]) => (c.requis && c.observe !== null ? c.observe / c.requis : null);
+    const tries = [...cap].sort((a, b) => (ratio(b) ?? -Infinity) - (ratio(a) ?? -Infinity));
+    tries.forEach((c, i) => {
+      const r = 6 + i;
+      const fond = i % 2 === 1 ? COULEUR.zebre : COULEUR.blanc;
+      const etat = ETAT_CAP[c.verdict] ?? ETAT_CAP.a_completer;
+      const tenu = ratio(c);
+      wsCap.getRow(r).height = 28;
+      ecrire(wsCap, r, 1, c.nom, { fond, gras: true, couleur: COULEUR.vertFonce });
+      ecrire(wsCap, r, 2, c.actuel ?? INDISPONIBLE, { fond, format: '#,##0', horizontal: 'right' });
+      ecrire(wsCap, r, 3, c.cible ?? A_COMPLETER, { fond, format: '#,##0', horizontal: 'right' });
+      ecrire(wsCap, r, 4, c.requis ?? A_COMPLETER, { fond, format: '0.0%', horizontal: 'right' });
+      ecrire(wsCap, r, 5, c.observe ?? A_COMPLETER, { fond, format: '0.0%', horizontal: 'right' });
+      ecrire(wsCap, r, 6, c.verdict === 'atteint' ? 'Atteint' : tenu ?? A_COMPLETER, {
+        fond, format: '0%', horizontal: 'right', gras: true, couleur: etat?.texte,
+      });
+      ecrire(wsCap, r, 7, etat?.libelle ?? A_COMPLETER, { fond: etat?.fond, couleur: etat?.texte, gras: true, horizontal: 'center' });
+      ecrire(wsCap, r, 8, c.projection ?? A_COMPLETER, { fond, format: '#,##0', horizontal: 'right' });
+      datesPaliers.forEach((jour, k) => {
+        const palier = c.paliers.find((p) => p.jour === jour);
+        ecrire(wsCap, r, 9 + k, palier ? palier.abonnes : A_COMPLETER, { fond, format: '#,##0', horizontal: 'right' });
+      });
+    });
+    const rNote = 7 + tries.length;
+    wsCap.mergeCells(rNote, 1, rNote, titres.length);
+    ecrire(wsCap, rNote, 1, 'Classement par rythme tenu, jamais par taille de page. Projection = abonnés à l’échéance si le rythme des 30 derniers jours continue. Paliers = abonnés à atteindre à chaque fin de trimestre pour tenir la cible.', {
+      italique: true, couleur: COULEUR.discret, retour: true, pasDeBordure: true,
+    });
+    wsCap.getRow(rNote).height = 34;
+  }
+
+  // ------------------------------------------------------------ Leviers
+  if (wsLev) {
+    largeurs(wsLev, [26, 14, 30, 58, 64, 44]);
+    miseEnPage(wsLev);
+    titreFeuille(wsLev, 6, 'Leviers de croissance, par page',
+      `Par ordre de priorité, au ${libelleDate(genereLe)}. Chaque levier cite son constat chiffré et sa source.`);
+    entetes(wsLev, 5, ['Page', 'Priorité', 'Levier', 'Constat', 'À faire', 'Source']);
+    let r = 6;
+    cap.forEach((c, i) => {
+      const fond = i % 2 === 1 ? COULEUR.zebre : COULEUR.blanc;
+      const leviers = c.leviers.length > 0 ? c.leviers : [null];
+      for (const l of leviers) {
+        const niveau = l ? (NIVEAU_LEVIER[l.niveau] ?? NIVEAU_LEVIER.attention) : null;
+        const plusLong = Math.max((l?.constat ?? '').length / 56, (l?.action ?? '').length / 62, (l?.repere ?? '').length / 42, 1);
+        wsLev.getRow(r).height = Math.max(32, Math.ceil(plusLong) * 14 + 10);
+        ecrire(wsLev, r, 1, c.nom, { fond, gras: true, couleur: COULEUR.vertFonce, retour: true });
+        ecrire(wsLev, r, 2, niveau?.libelle ?? A_COMPLETER, { fond: niveau?.fond ?? fond, couleur: niveau?.texte, gras: true, horizontal: 'center' });
+        ecrire(wsLev, r, 3, l?.titre ?? A_COMPLETER, { fond, gras: true, retour: true });
+        ecrire(wsLev, r, 4, l?.constat ?? 'Pas encore assez de publications ou de relevés pour conclure.', { fond, retour: true });
+        ecrire(wsLev, r, 5, l?.action ?? A_COMPLETER, { fond, retour: true, couleur: COULEUR.texte });
+        ecrire(wsLev, r, 6, l?.repere ?? '', { fond, retour: true, taille: 9, couleur: COULEUR.discret });
+        r += 1;
+      }
+    });
+    wsLev.autoFilter = { from: { row: 5, column: 1 }, to: { row: Math.max(6, r - 1), column: 6 } };
+  }
+
+  // ------------------------------------------------------------ Programme de la semaine
+  if (wsProg) {
+    const premier = programmes[0];
+    largeurs(wsProg, [24, 22, 12, 22, 70, 62]);
+    miseEnPage(wsProg);
+    titreFeuille(wsProg, 6, 'Programme de la semaine',
+      premier ? `Semaine du ${formatIso(premier.lundi)} au ${formatIso(premier.dimanche)} : quoi publier, quand, et pourquoi, page par page.` : 'Quoi publier, quand, et pourquoi.');
+    entetes(wsProg, 5, ['Page', 'Jour', 'Heure', 'Format', 'Sujet', 'Pourquoi']);
+    let r = 6;
+    for (const g of programmes) {
+      // Bandeau de la page : l'objectif de la semaine en une ligne.
+      wsProg.mergeCells(r, 1, r, 6);
+      const resume = `${g.nom} · ${g.total} publications (${g.reels} Reel(s), ${g.albums} album(s), ${g.photos} photo(s))`
+        + (g.abonnesSemaine !== null ? ` · objectif de la semaine : +${fr(g.abonnesSemaine)} abonnés` : ' · objectif de la semaine : À compléter');
+      ecrire(wsProg, r, 1, resume, { gras: true, taille: 11, couleur: COULEUR.blanc, fond: COULEUR.vert, pasDeBordure: true });
+      wsProg.getRow(r).height = 26;
+      r += 1;
+      let jourPrecedent = '';
+      for (const c of g.creneaux) {
+        const f = FORMAT_PROGRAMME[c.format] ?? FORMAT_PROGRAMME.photo;
+        const nomDuJour = `${JOURS[(new Date(`${c.jour}T00:00:00Z`).getUTCDay() + 6) % 7] ?? ''} ${formatIso(c.jour).slice(0, 5)}`;
+        const nouveauJour = c.jour !== jourPrecedent;
+        jourPrecedent = c.jour;
+        const lignes = Math.ceil(Math.max(c.sujet.length / 68, c.pourquoi.length / 64, 1));
+        wsProg.getRow(r).height = Math.max(30, lignes * 14 + 10);
+        const fond = COULEUR.blanc;
+        ecrire(wsProg, r, 1, g.nom, { fond, couleur: COULEUR.discret, taille: 9 });
+        ecrire(wsProg, r, 2, nouveauJour ? nomDuJour : '', { fond, gras: true, couleur: COULEUR.vertFonce });
+        ecrire(wsProg, r, 3, c.heure !== null ? `${c.heure} h` : c.horaire === 'libre' ? 'Heure libre' : A_COMPLETER, { fond, horizontal: 'center', gras: c.heure !== null });
+        ecrire(wsProg, r, 4, f?.libelle ?? c.format, { fond: f?.fond, couleur: f?.texte, gras: true, horizontal: 'center' });
+        ecrire(wsProg, r, 5, texteUnLigne(c.sujet), { fond, retour: true });
+        ecrire(wsProg, r, 6, c.pourquoi, { fond, retour: true, taille: 9, couleur: COULEUR.texte2 });
+        r += 1;
+      }
+      r += 1;
+    }
+  }
+
   // ------------------------------------------------------------ Notes
   largeurs(wsNo, [30, 120]);
   miseEnPage(wsNo);
@@ -1254,9 +1399,10 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ['Donnée indisponible', 'Meta ne fournit pas cette mesure (par exemple les vues ou la portée), ou la collecte n’est pas encore faite. Ce n’est jamais un zéro : les totaux ignorent ces valeurs.'],
     ['— (tiret)', 'Aucune publication sur la période ou la semaine : il n’y a rien à mesurer.'],
     ['À compléter', 'Information absente de la base (format, texte, sujet). Elle se complète dans l’application.'],
-    ['Taux d’engagement', '(J’aime + commentaires + partages) ÷ portée. Si la portée manque, le dénominateur est le nombre d’abonnés à la capture (colonne « Base du taux »).'],
+    ['Taux d’engagement', '(J’aime + commentaires + partages) ÷ abonnés de la page au moment du relevé. La portée reste affichée à titre indicatif : elle n’est pas la base du taux. Sans nombre d’abonnés : « Donnée indisponible ».'],
     ['Progression vers l’objectif', 'Abonnés actuels ÷ cible × 100. Les pages se comparent sur leur progression et sur leur taux d’engagement, jamais sur les seuls chiffres bruts.'],
-    ['Statut de l’objectif', 'En avance ou En retard si la progression réelle s’écarte de plus de 5 points de la progression attendue (linéaire entre le début et la fin de l’objectif). Dans les temps sinon. À compléter sans dates d’objectif.'],
+    ['Statut de l’objectif (Cap 2027)', 'Croissance mensuelle réelle des abonnés (30 derniers jours, 14 jours de relevés au minimum) ÷ croissance mensuelle composée requise pour atteindre la cible à l’échéance. 110 % ou plus : En avance ; 90 % ou plus : Dans le rythme ; 50 % ou plus : À accélérer ; en dessous : En retard. Situation au jour de l’export.'],
+    ['Leviers et programme', 'Tirés des données de chaque page (cadence, rafales, formats, heures, contenus repris) et de repères publics : Meta (Transparency Center 2026, annonces de juillet 2025 et mars 2026 sur le contenu original), Buffer (2026), Socialinsider (2026), Rival IQ (2026). Chaque ligne cite son chiffre et sa source.'],
     ['Score /100', 'Progression vers l’objectif (30 points), engagement moyen relatif à la meilleure page (25 points) et portée moyenne relative (20 points), ramenés sur 100. Une composante sans donnée n’est pas comptée comme zéro : le score est marqué « partiel » dans la cellule.'],
     ['Indice vs moyenne', 'Taux de la publication ÷ taux moyen de la période. 2,00× veut dire deux fois la moyenne.'],
     ['Classement', 'Trié par taux d’engagement, puis par J’aime, puis par date. Les photos sont celles des 20 meilleures publications ; les autres restent dans l’application.'],

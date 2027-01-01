@@ -171,3 +171,7 @@
   .bandeau-cap-lien { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) { .bandeau-cap { transition: none; } }
+.cap-fiche-actions { display: grid; justify-items: end; gap: 8px; }
+.cap-lien-programme { font-size: 0.84rem; font-weight: 700; color: var(--bleu); white-space: nowrap; }
+.cap-lien-programme:hover { text-decoration: underline; }
+@media (max-width: 480px) { .cap-fiche-actions { justify-items: start; } }

@@ -15,6 +15,7 @@ function useEtroit(): boolean {
   }, []);
   return etroit;
 }
+import { Link } from 'react-router-dom';
 import { A_COMPLETER } from '../api';
 import { Chargement, Entete, Erreur, Vide, palette, useDonnees } from '../ui';
 import './cap2027.css';
@@ -147,7 +148,10 @@ function FichePage({ plan: p, aujourdHui }: { plan: Plan; aujourdHui: string }) 
             {p.actualite && <> · page d’actualité</>}
           </p>
         </div>
-        <span className={`cap-verdict v-${o.verdict}`}>{VERDICT[o.verdict]}</span>
+        <div className="cap-fiche-actions">
+          <span className={`cap-verdict v-${o.verdict}`}>{VERDICT[o.verdict]}</span>
+          <Link to={`/semaine?page=${encodeURIComponent(p.code)}`} className="cap-lien-programme">Programme de la semaine →</Link>
+        </div>
       </header>
 
       <div className="cap-chiffres">

@@ -35,7 +35,7 @@ import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
 import { mesurerImage } from '../lib/image-stats';
 import { enregistrerVeille } from './veille';
 import { enregistrerAtelier } from './atelier';
-import { enregistrerObjectifs } from './objectifs';
+import { donneesCapExport, enregistrerObjectifs } from './objectifs';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
 import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
 import {
@@ -793,7 +793,7 @@ app.get('/api/exports/pilotage.xlsx', async (req, reply) => {
   };
   const cle = `${periode.du}|${periode.au}|${periode.page ?? ''}`;
   const classeur = await cacheExcel.obtenir(cle, async () =>
-    construireClasseurPilotage(await chargerDonneesExport(periode)),
+    construireClasseurPilotage({ ...(await chargerDonneesExport(periode)), ...(await donneesCapExport(periode.page ?? undefined)) }),
   );
   const nomFichier = `pilotage-reseaux_${periode.page ?? 'toutes-les-pages'}_${periode.du}_au_${periode.au}.xlsx`;
   reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
