@@ -3,10 +3,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
-import { compresserPhoto, LARGEUR_MAX } from '../src/lib/compression-photo';
+import { compresserPhoto, LARGEUR_ARCHIVE, LARGEUR_MAX } from '../src/lib/compression-photo';
 import { etatStockage, limiteBaseMo, SEUIL_BASE_PLEINE } from '../src/lib/alertes';
 import { db, fermer } from '../src/lib/db';
-import { recompresserPhotosStockees } from '../src/worker/medias';
+import { archiverAnciennesPhotos, recompresserPhotosStockees } from '../src/worker/medias';
 
 const BASE_LOCALE = Boolean(process.env.DATABASE_URL)
   && ['127.0.0.1', 'localhost'].includes(new URL(process.env.DATABASE_URL as string).hostname);
@@ -114,5 +114,28 @@ describe.skipIf(!BASE_LOCALE)('recompression des photos déjà stockées', () =>
     const { rows: apres } = await db().query<{ taille: number }>(`SELECT octet_length(contenu) AS taille FROM medias WHERE post_id = $1`, [posts[0]]);
     expect(Number(apres[0]?.taille)).toBe(Number(meta?.taille));
     expect(encore.traitees).toBe(0);
+  });
+
+  it('ramène en vignette de 360 px les photos de plus de 6 mois, pas les récentes', async () => {
+    const jpeg = await grandeJpeg();
+    const ids: string[] = [];
+    for (const [i, age] of [['ancienne', '200 days'], ['recente', '10 days']] as const) {
+      const { rows: [post] } = await db().query<{ id: string }>(
+        `INSERT INTO posts (post_id, page_id, published_at, capture_due_at)
+         VALUES ($1, $2, now() - $3::interval, now()) RETURNING id`,
+        [`essai_${suffixe}_${i}`, pageId, age],
+      );
+      ids.push(post?.id ?? '');
+      await db().query(`INSERT INTO medias (post_id, kind, mime, contenu, origine) VALUES ($1, 'publication', 'image/jpeg', $2, 'meta')`, [post?.id, jpeg]);
+    }
+    await archiverAnciennesPhotos(Date.now() + 30_000);
+    const { rows } = await db().query<{ post_id: string; contenu: Buffer; archivee: boolean }>(
+      `SELECT post_id, contenu, archivee FROM medias WHERE post_id = ANY($1::uuid[])`, [ids],
+    );
+    const ancienne = rows.find((r) => r.post_id === ids[0]);
+    const recente = rows.find((r) => r.post_id === ids[1]);
+    expect(ancienne?.archivee).toBe(true);
+    expect((await sharp(ancienne?.contenu as Buffer).metadata()).width).toBe(LARGEUR_ARCHIVE);
+    expect(recente?.archivee).toBe(false);
   });
 });

@@ -5,7 +5,7 @@
 import { db } from '../lib/db';
 import { detecterPublications, snapshotAbonnes, traiterJusquaVide } from './index';
 import { corrigerIdentifiantsDepuisJetons, resoudreIdentifiantsManquants } from './resoudre';
-import { cacherPhotos, recompresserPhotosStockees, type ResultatMedias } from './medias';
+import { archiverAnciennesPhotos, cacherPhotos, recompresserPhotosStockees, type ResultatMedias } from './medias';
 import { marquerPasseReussie } from '../lib/sante';
 import { synchroniserAlertes } from '../lib/alertes';
 import { reprendreInsightsManquants } from './insights';
@@ -24,6 +24,7 @@ export const BUDGET_PASSE_MS = 11 * 60 * 1000;
 const DUREE_PHOTOS_MS = 4 * 60 * 1000;
 const RESERVE_FIN_MS = 60 * 1000;
 const DUREE_COMPRESSION_MS = 90 * 1000;
+const DUREE_ARCHIVE_MS = 60 * 1000;
 
 export interface ResultatPasse {
   terminee_a: string;
@@ -75,6 +76,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   const captures = await essayer('captures', () => traiterJusquaVide(Math.max(0, fin - RESERVE_FIN_MS - Date.now())));
   // Photos stockées avant la compression : après les mesures, au plus 90 secondes par passe.
   const compression = await essayer('compression', () => recompresserPhotosStockees(Math.min(Date.now() + DUREE_COMPRESSION_MS, fin - RESERVE_FIN_MS)));
+  // Photos de plus de 6 mois : vignette d'archive, au plus 60 secondes par passe.
+  const archive = await essayer('archive', () => archiverAnciennesPhotos(Math.min(Date.now() + DUREE_ARCHIVE_MS, fin - RESERVE_FIN_MS)));
   // Portées et vues absentes des captures faites avant la correction : reprises jusqu'à l'échéance.
   const reprises = await essayer('insights', () => vidangerReprises(fin, () => reprendreInsightsManquants()));
   // Mesures des publications dont le délai est écoulé : budgetées par heure, voir worker/actualisation.ts.
@@ -90,6 +93,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
       duree_s: Math.round((Date.now() - debut) / 1000),
       photos,
       compression: compression ?? null,
+      archive: archive ?? null,
       captures: captures ?? 0,
       reprises: reprises ?? null,
     }),

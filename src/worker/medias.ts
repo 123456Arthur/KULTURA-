@@ -1,7 +1,9 @@
 // Cache des photos : profil et couverture des pages, images des publications.
 // Les URL Facebook sont temporaires : chaque image est téléchargée puis stockée en base.
 import { db } from '../lib/db';
-import { compresserPhoto, LARGEUR_MAX } from '../lib/compression-photo';
+import {
+  compresserPhoto, JOURS_AVANT_ARCHIVE, LARGEUR_ARCHIVE, LARGEUR_MAX, QUALITE_ARCHIVE,
+} from '../lib/compression-photo';
 import { dechiffrer } from '../lib/secrets';
 import { lireImagePublication, lirePhotosPage, telechargerImage } from './meta';
 
@@ -117,6 +119,37 @@ export async function recompresserPhotosStockees(echeance: number): Promise<Resu
       const image = await compresserPhoto({ mime: ligne.mime, contenu: ligne.contenu }, LARGEUR_MAX[ligne.kind] ?? LARGEUR_MAX.publication);
       await db().query(
         `UPDATE medias SET mime = $2, contenu = $3, compressee = true WHERE id = $1 AND origine = 'meta'`,
+        [ligne.id, image.mime, image.contenu],
+      );
+      resultat.traitees += 1;
+      resultat.octetsGagnes += ligne.contenu.length - image.contenu.length;
+    }
+  }
+  return resultat;
+}
+
+/**
+ * Archive : les photos de publication de plus de 6 mois (date de la publication) deviennent une vignette de 360 px.
+ * Une seule fois par photo (colonne archivee). Les captures ajoutées à la main ne sont jamais touchées.
+ */
+export async function archiverAnciennesPhotos(echeance: number): Promise<ResultatCompression> {
+  const resultat: ResultatCompression = { traitees: 0, octetsGagnes: 0 };
+  let dernierId = '0';
+  while (Date.now() < echeance) {
+    const { rows } = await db().query<{ id: string; mime: string; contenu: Buffer }>(
+      `SELECT m.id, m.mime, m.contenu FROM medias m JOIN posts p ON p.id = m.post_id
+        WHERE NOT m.archivee AND m.kind = 'publication' AND m.origine = 'meta' AND m.id > $1
+          AND p.published_at < now() - ($3 || ' days')::interval
+        ORDER BY m.id LIMIT $2`,
+      [dernierId, LOT_COMPRESSION, String(JOURS_AVANT_ARCHIVE)],
+    );
+    if (rows.length === 0) break;
+    for (const ligne of rows) {
+      if (Date.now() >= echeance) return resultat;
+      dernierId = String(ligne.id);
+      const image = await compresserPhoto({ mime: ligne.mime, contenu: ligne.contenu }, LARGEUR_ARCHIVE, QUALITE_ARCHIVE);
+      await db().query(
+        `UPDATE medias SET mime = $2, contenu = $3, compressee = true, archivee = true WHERE id = $1 AND origine = 'meta'`,
         [ligne.id, image.mime, image.contenu],
       );
       resultat.traitees += 1;
