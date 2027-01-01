@@ -8,9 +8,14 @@ import { budgetActualisation, choisirAActualiser, type CandidatActualisation } f
 import { enregistrerMesure } from '../lib/mesures';
 import { lireMetriquesPost, MetaApiError, type MetriquesPost } from './meta';
 
-/** Publications actualisées au plus par passe, et au plus par heure (manuel compris). Réglables par variable d’environnement. */
-export const LIMITE_PAR_PASSE = Number(process.env.ACTUALISATION_PAR_PASSE) || 10;
-export const PLAFOND_PAR_HEURE = Number(process.env.ACTUALISATION_PAR_HEURE) || 30;
+/**
+ * Publications actualisées au plus par passe, et au plus par heure (manuel compris). Réglables par variable d’environnement.
+ * Dimensionné pour 7 pages (environ 70 publications par jour) : le calendrier de remesure en demande environ
+ * 3 000 à 3 500 par jour. Avec une passe toutes les 30 minutes, 150 par passe en couvrent plus du double.
+ * Une limite ou une panne de Meta arrête la passe (erreur passagère) : la suivante reprend.
+ */
+export const LIMITE_PAR_PASSE = Number(process.env.ACTUALISATION_PAR_PASSE) || 150;
+export const PLAFOND_PAR_HEURE = Number(process.env.ACTUALISATION_PAR_HEURE) || 500;
 const PAUSE_ENTRE_APPELS_MS = 300;
 
 export interface BilanActualisation {
@@ -24,6 +29,8 @@ export interface OptionsActualisation {
   maintenant?: Date;
   limite?: number;
   plafondParHeure?: number;
+  /** Heure limite (millisecondes) : la boucle s’arrête là, pour ne jamais dépasser le budget de la passe. */
+  echeance?: number;
   /** Restreint aux pages données (tests, ou reprise d’une seule page). */
   pagesCibles?: string[];
   lire?: (postId: string, token: string, pageId: string) => Promise<MetriquesPost>;
@@ -89,6 +96,10 @@ export async function actualiserPublications(options: OptionsActualisation = {})
   const pagesEnEchec = new Set<string>();
 
   for (const id of choisies) {
+    if (options.echeance !== undefined && Date.now() >= options.echeance) {
+      bilan.arret = 'Temps de la passe écoulé : la suite à la prochaine passe';
+      break;
+    }
     const ligne = parId.get(id);
     if (!ligne || pagesEnEchec.has(ligne.facebook_page_id)) continue;
 

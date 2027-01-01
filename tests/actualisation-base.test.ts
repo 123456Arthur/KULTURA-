@@ -172,6 +172,23 @@ describe.skipIf(!BASE_LOCALE)('Actualisation automatique (base locale)', () => {
     expect(ligne.denominateur_type).toBe('abonnes');
   });
 
+  it('s’arrête quand le temps de la passe est écoulé, sans rien perdre', async () => {
+    const maintenant = new Date();
+    const pageId = await creerPage();
+    const due = await publicationDue(pageId, maintenant);
+    const bilan = await actualiserPublications({
+      maintenant,
+      pagesCibles: [pageId],
+      plafondParHeure: 100000,
+      limite: 10,
+      echeance: Date.now() - 1,
+      lire: async () => metriquesFactices(),
+    });
+    expect(bilan.mesurees).toBe(0);
+    expect(bilan.arret).toMatch(/Temps de la passe écoulé/);
+    expect(await nombreMesures(due.id, 'actualisation')).toBe(0);
+  });
+
   it('n’actualise rien avec un plafond horaire nul', async () => {
     const maintenant = new Date();
     const pageId = await creerPage();

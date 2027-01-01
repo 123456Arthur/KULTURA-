@@ -25,6 +25,7 @@ const DUREE_PHOTOS_MS = 4 * 60 * 1000;
 const RESERVE_FIN_MS = 60 * 1000;
 const DUREE_COMPRESSION_MS = 90 * 1000;
 const DUREE_ARCHIVE_MS = 60 * 1000;
+const DUREE_ACTUALISATION_MS = 4 * 60 * 1000;
 
 export interface ResultatPasse {
   terminee_a: string;
@@ -81,7 +82,9 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   // Portées et vues absentes des captures faites avant la correction : reprises jusqu'à l'échéance.
   const reprises = await essayer('insights', () => vidangerReprises(fin, () => reprendreInsightsManquants()));
   // Mesures des publications dont le délai est écoulé : budgetées par heure, voir worker/actualisation.ts.
-  await essayer('actualisation', () => actualiserPublications());
+  // Au plus 4 minutes par passe, sans dépasser la fin de la passe.
+  const actualisation = await essayer('actualisation', () =>
+    actualiserPublications({ echeance: Math.min(Date.now() + DUREE_ACTUALISATION_MS, fin) }));
   if (publicationsLues) await essayer('sante', () => marquerPasseReussie(new Date()));
   // Alertes recalculées à chaque passe : elles restent à jour même si personne n’ouvre l’application.
   // L’agent d’idées propose les idées des publications percées, puis les alertes sont mises à jour.
@@ -94,6 +97,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
       photos,
       compression: compression ?? null,
       archive: archive ?? null,
+      actualisation: actualisation ?? null,
       captures: captures ?? 0,
       reprises: reprises ?? null,
     }),
