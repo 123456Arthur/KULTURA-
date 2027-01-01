@@ -381,7 +381,7 @@ export default function Global() {
             {alertesOuvertes.length > 0 && (
               <ul className="tb-attention">
                 {alertesOuvertes.slice(0, 4).map((a) => (
-                  <li key={a.id} className={['erreur_permission', 'collecte_echouee', 'collecte_arretee', 'base_expiration'].includes(a.type) ? 'haute' : ''}>
+                  <li key={a.id} className={['erreur_permission', 'collecte_echouee', 'collecte_arretee', 'base_expiration', 'base_pleine'].includes(a.type) ? 'haute' : ''}>
                     <AlertTriangle aria-hidden="true" />
                     <div>
                       <strong>{LIBELLES[a.type] ?? a.type}{a.page_code ? ` · ${a.page_code}` : ''}</strong>

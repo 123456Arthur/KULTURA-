@@ -5,7 +5,7 @@
 import { db } from '../lib/db';
 import { detecterPublications, snapshotAbonnes, traiterJusquaVide } from './index';
 import { corrigerIdentifiantsDepuisJetons, resoudreIdentifiantsManquants } from './resoudre';
-import { cacherPhotos, type ResultatMedias } from './medias';
+import { cacherPhotos, recompresserPhotosStockees, type ResultatMedias } from './medias';
 import { marquerPasseReussie } from '../lib/sante';
 import { synchroniserAlertes } from '../lib/alertes';
 import { reprendreInsightsManquants } from './insights';
@@ -23,6 +23,7 @@ export const BUDGET_PASSE_MS = 11 * 60 * 1000;
 /** Temps réservé aux photos ; les captures prennent ensuite le reste, sauf la dernière minute. */
 const DUREE_PHOTOS_MS = 4 * 60 * 1000;
 const RESERVE_FIN_MS = 60 * 1000;
+const DUREE_COMPRESSION_MS = 90 * 1000;
 
 export interface ResultatPasse {
   terminee_a: string;
@@ -72,6 +73,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   // ou jusqu'à son échéance, au lieu d'un seul petit lot par passe.
   const photos = (await essayer('photos', () => vidangerPhotos(Math.min(debut + DUREE_PHOTOS_MS, fin), () => cacherPhotos()))) ?? null;
   const captures = await essayer('captures', () => traiterJusquaVide(Math.max(0, fin - RESERVE_FIN_MS - Date.now())));
+  // Photos stockées avant la compression : après les mesures, au plus 90 secondes par passe.
+  const compression = await essayer('compression', () => recompresserPhotosStockees(Math.min(Date.now() + DUREE_COMPRESSION_MS, fin - RESERVE_FIN_MS)));
   // Portées et vues absentes des captures faites avant la correction : reprises jusqu'à l'échéance.
   const reprises = await essayer('insights', () => vidangerReprises(fin, () => reprendreInsightsManquants()));
   // Mesures des publications dont le délai est écoulé : budgetées par heure, voir worker/actualisation.ts.
@@ -86,6 +89,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
       etape: 'passe',
       duree_s: Math.round((Date.now() - debut) / 1000),
       photos,
+      compression: compression ?? null,
       captures: captures ?? 0,
       reprises: reprises ?? null,
     }),

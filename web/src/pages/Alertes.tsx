@@ -25,6 +25,7 @@ const GRAVITE: Record<string, Gravite> = {
   donnee_indisponible: 'info',
   collecte_arretee: 'haute',
   base_expiration: 'haute',
+  base_pleine: 'haute',
   page_silencieuse: 'moyenne',
   objectif_en_retard: 'moyenne',
   publication_forte: 'info',

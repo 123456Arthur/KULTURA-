@@ -7,6 +7,7 @@ export const LIBELLES: Record<string, string> = {
   donnee_indisponible: 'Donnée indisponible',
   collecte_arretee: 'Collecte arrêtée',
   base_expiration: 'Base de données à migrer',
+  base_pleine: 'Base de données presque pleine',
   page_silencieuse: 'Page sans publication récente',
   objectif_en_retard: 'Objectif en retard',
   publication_forte: 'Publication qui a fortement marché',

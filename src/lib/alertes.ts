@@ -78,6 +78,26 @@ function messageBase(jours: number | null, expiration: string | undefined): stri
   return `La base de données gratuite expire dans ${jours} jour(s), le ${expiration}. Exportez une sauvegarde (Réglages), puis migrez-la.`;
 }
 
+/** Part de la limite de la base à partir de laquelle l'alerte s'ouvre (limite : BASE_LIMITE_MO, 1 024 Mo par défaut). */
+export const SEUIL_BASE_PLEINE = 0.8;
+
+/** Remplissage de la base : au-delà de la limite, les nouvelles mesures ne pourraient plus être enregistrées. */
+export function etatStockage(octets: number | null, limiteMo: number): { active: boolean; message: string } {
+  if (octets === null || !Number.isFinite(octets) || !(limiteMo > 0)) return { active: false, message: '' };
+  const utilisesMo = octets / (1024 * 1024);
+  const part = utilisesMo / limiteMo;
+  return {
+    active: part >= SEUIL_BASE_PLEINE,
+    message: `La base utilise ${Math.round(utilisesMo)} Mo sur ${limiteMo} Mo (${Math.round(part * 100)} %). `
+      + 'Au-delà de la limite, les nouvelles mesures ne pourront plus être enregistrées.',
+  };
+}
+
+export function limiteBaseMo(env: NodeJS.ProcessEnv = process.env): number {
+  const valeur = Number(env.BASE_LIMITE_MO);
+  return Number.isFinite(valeur) && valeur > 0 ? valeur : 1024;
+}
+
 export function messageSilence(nom: string, derniere: Date): string {
   return `${nom} : aucune publication depuis le ${dateHeureFr(derniere)}, soit plus de ${JOURS_SILENCE} jours. Vérifiez la page sur Facebook et la collecte.`;
 }
@@ -105,6 +125,8 @@ export function solutionAlerte(type: string): string {
       return 'Vérifiez le planificateur de collecte (GitHub Actions et cron-job.org) et le jeton Meta des pages (Réglages). La collecte reprend seule dès qu’une passe réussit, et l’alerte se ferme alors toute seule.';
     case 'base_expiration':
       return 'Exportez une sauvegarde complète (Réglages → Sauvegarde), puis migrez vers la nouvelle base avant la date indiquée. L’alerte se fermera une fois la nouvelle base active.';
+    case 'base_pleine':
+      return 'Les photos sont déjà compressées automatiquement. Exportez une sauvegarde (Réglages → Sauvegarde), puis passez à une offre plus grande (Neon Launch ou Render payant). Aucune donnée n’est perdue : seules les nouvelles écritures échoueraient à la limite.';
     case 'page_silencieuse':
       return 'Vérifiez sur Facebook que la page publie encore. Si elle publie et que rien n’apparaît ici, contrôlez son jeton Meta (Réglages). L’alerte se ferme à la prochaine publication détectée.';
     case 'objectif_en_retard':
@@ -185,6 +207,10 @@ export async function synchroniserAlertesSante(
     active: jours !== null && jours <= JOURS_AVANT_ALERTE_BASE,
     message: messageBase(jours, expiration),
   });
+
+  const { rows: taille } = await q.query<{ octets: string }>(`SELECT pg_database_size(current_database())::text AS octets`);
+  const stockage = etatStockage(taille[0] ? Number(taille[0].octets) : null, limiteBaseMo());
+  await mettreAJourAlerte(q, { type: 'base_pleine', pageId: null, active: stockage.active, message: stockage.message });
 }
 
 type PageSurveillee = { id: string; nom: string; followers_cibles: number; date_cible: string | null };
