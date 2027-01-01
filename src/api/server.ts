@@ -35,6 +35,7 @@ import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
 import { mesurerImage } from '../lib/image-stats';
 import { enregistrerVeille } from './veille';
 import { enregistrerAtelier } from './atelier';
+import { enregistrerObjectifs } from './objectifs';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
 import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
 import {
@@ -895,6 +896,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 
 enregistrerExpert(app, exiger);
 enregistrerAtelier(app, exiger);
+enregistrerObjectifs(app, exiger);
 enregistrerComptes(app, exiger);
 enregistrerReinitialisation(app);
 enregistrerSecurite(app, exiger);

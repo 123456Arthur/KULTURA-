@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bot, FileText, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
+import { Bell, Bot, FileText, Flag, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
 import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
 import Login from './pages/Login';
 import ReinitialiserMotDePasse from './pages/ReinitialiserMotDePasse';
@@ -11,6 +11,7 @@ import './fonctions.css';
 // Chaque écran se charge à sa première visite : le premier affichage est plus léger et plus rapide.
 const Global = lazy(() => import('./pages/Global'));
 const PagesListe = lazy(() => import('./pages/PagesListe'));
+const Cap2027 = lazy(() => import('./pages/Cap2027'));
 const PageDetail = lazy(() => import('./pages/PageDetail'));
 const Publications = lazy(() => import('./pages/Publications'));
 const Top = lazy(() => import('./pages/Top'));
@@ -36,6 +37,7 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
 
   const liens = [
     { to: '/', libelle: 'Tableau de bord', icone: <LayoutDashboard />, fin: true },
+    { to: '/cap', libelle: 'Cap 2027', icone: <Flag /> },
     { to: '/pages', libelle: 'Pages', icone: <Layers /> },
     { to: '/publications', libelle: 'Publications', icone: <Images /> },
     { to: '/coach', libelle: 'Mon coach', icone: <Target /> },
@@ -81,6 +83,7 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
         <Suspense fallback={<Chargement n={4} />}>
           <Routes>
             <Route path="/" element={<Global />} />
+            <Route path="/cap" element={<Cap2027 />} />
             <Route path="/pages" element={<PagesListe />} />
             <Route path="/pages/:code" element={<PageDetail role={role} />} />
             <Route path="/publications" element={<Publications />} />

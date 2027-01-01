@@ -6,6 +6,8 @@ import { estEnAttente, libelleManquant } from '../lib/mesure';
 import { useCompteur } from '../lib/compteur';
 import type { PageCarte } from '../CartePage';
 import { Avatar, Chargement, Erreur, Photo, Statut, Vide, depuisJours, useDonnees } from '../ui';
+import { BandeauCap } from './BandeauCap';
+import './cap2027.css';
 import { LIBELLES } from '../lib/alertes-libelles';
 
 type Periode = 7 | 30 | 90;
@@ -234,6 +236,8 @@ export default function Global() {
           )}
         </div>
       </header>
+
+      <BandeauCap />
 
       {erreur && <Erreur texte={erreur} />}
       {(!totaux || !liste) && !erreur && <Chargement n={4} />}
