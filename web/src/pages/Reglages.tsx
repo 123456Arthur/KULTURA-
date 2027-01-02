@@ -196,6 +196,7 @@ export default function Reglages({ role, moi }: { role: string; moi: SessionUtil
         <div className="carte" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
           <BoutonFichier chemin="/exports/pilotage.xlsx" nom="pilotage-reseaux.xlsx" libelle="Télécharger le tableau Excel complet" icone={<FileSpreadsheet />} />
           <BoutonFichier chemin="/exports/publications.csv" nom="publications.csv" libelle="Publications (CSV)" icone={<Download />} secondaire />
+          <BoutonFichier chemin="/exports/releves.csv" nom="releves.csv" libelle="Tous les relevés (CSV)" icone={<Download />} secondaire />
           <span className="discret">Une donnée pas encore collectée s’écrit « À compléter ». Une donnée que Meta ne fournit pas s’écrit « Donnée indisponible ». Jamais 0.</span>
         </div>
       </section>

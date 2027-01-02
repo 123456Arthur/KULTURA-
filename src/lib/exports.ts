@@ -51,6 +51,12 @@ export function validerPeriodeExport(entree: { from?: unknown; to?: unknown; pag
   return { ok: true, valeur: { du, au, page } };
 }
 
+/** Colonnes de l'export CSV « Relevés » : chaque mesure d'une publication, à son âge réel (tous les relevés). */
+export const COLONNES_RELEVES = [
+  'Page', 'Lien', 'Publiée le', 'Relevé le', 'Âge (jours)', 'Origine du relevé', 'J’aime', 'Commentaires', 'Partages',
+  'Vues', 'Portée', 'Abonnés au relevé', 'Taux d’engagement (%)',
+];
+
 export function versCsv(colonnes: string[], lignes: Record<string, unknown>[]): string {
   const entete = colonnes.join(';');
   const corps = lignes.map((l) => colonnes.map((c) => cellule(l[c])).join(';'));

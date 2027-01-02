@@ -17,6 +17,10 @@ export interface EntreeRapport {
   analyse: AnalysePage;
   cible: number | null;
   dateCible: string | null;
+  /** Abonnés au départ du suivi (réglages de la page) : la progression se mesure depuis ce point. */
+  depart?: number | null;
+  /** Heures du Programme de la semaine, avec leur preuve (tranche, médiane, nombre de publications). */
+  programme?: { lundi: string; heures: number[]; preuves: { heure: number; preuve: string | null }[]; heuresSeDetachent?: boolean | null } | null;
   /** Note sur 100 calculée comme sur le tableau de bord global (30 derniers jours). Null si aucune donnée. */
   note: ScoreResultat | null;
   periode: { debut: string; fin: string };
@@ -38,6 +42,8 @@ export interface Recommandation {
 const FUSEAU = 'Indian/Antananarivo';
 const JOUR_MS = 86_400_000;
 const pct = (v: number): string => `${decimalFr(v)} %`;
+/** Accord au pluriel sans « (s) ». */
+const plur = (n: number, un: string, plusieurs = `${un}s`): string => (n > 1 ? plusieurs : un);
 
 /** Nombre de jours entiers depuis une date, à Madagascar (0 si aujourd’hui). */
 export function joursDepuis(date: Date, maintenant: Date): number {
@@ -95,11 +101,13 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
   }
 
   // Les heures à suivre sont celles du Programme de la semaine (tranches de 3 h, médianes, 8 publications par tranche).
-  if (e.analyse.creneaux.meilleurs.length > 0) {
+  if (e.programme && e.programme.heures.length > 0) {
     reco.push({
       priorite: 'basse',
       titre: 'Heures de publication',
-      action: 'Publiez aux heures du Programme de la semaine : ce sont les tranches de 3 h qui font le plus de réactions et de commentaires sur cette page (90 jours).',
+      action: e.programme.heuresSeDetachent === false
+        ? `Publiez aux heures du Programme de la semaine : ${e.programme.heures.map((h) => `${h} h`).join(', ')}. Aucune tranche de 3 h ne fait 20 % de réactions de plus qu’une autre sur 90 jours : ce sont les heures où la page publie le plus, gardez-les régulières ; le sujet compte davantage que l’heure.`
+        : `Publiez aux heures du Programme de la semaine : ${e.programme.heures.map((h) => `${h} h`).join(', ')}. La première tranche fait au moins 20 % de réactions de plus que les autres (90 jours, au moins 8 publications chacune) ; le détail est plus bas.`,
     });
   }
 
@@ -108,7 +116,7 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
     reco.push({
       priorite: 'basse',
       titre: 'Partages partiellement connus',
-      action: `Les partages sont connus pour ${nombreFr(qualite.partagesConnus)} publication(s) sur ${nombreFr(qualite.publications)}. Les autres restent « Donnée indisponible » : Meta ne les fournit pas toujours.`,
+      action: `Les partages sont connus pour ${nombreFr(qualite.partagesConnus)} ${plur(qualite.partagesConnus, 'publication')} sur ${nombreFr(qualite.publications)}. Les autres restent « Donnée indisponible » : Meta ne les fournit pas toujours. Rien à faire de votre côté.`,
     });
   }
   if (qualite.videos > 0 && qualite.videosAvecVues === 0) {
@@ -119,12 +127,12 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
     reco.push({
       priorite: 'moyenne',
       titre: 'Jours de gain exceptionnel',
-      action: `${nombreFr(e.analyse.percees.length)} jour(s) de forte progression d’abonnés. Ouvrez la meilleure publication de chacun dans « Pourquoi ça a percé » pour la reproduire.`,
+      action: `${nombreFr(e.analyse.percees.length)} ${plur(e.analyse.percees.length, 'jour')} de forte progression d’abonnés (détail dans « Analyse et conseils »). Ouvrez la publication citée pour chacun dans « Pourquoi ça a percé » : reprenez son format et son heure, pas un sujet d’actualité déjà passé.`,
     });
   }
 
   if (e.alertes.length > 0) {
-    reco.push({ priorite: 'moyenne', titre: `${nombreFr(e.alertes.length)} alerte(s) ouverte(s)`, action: 'Traitez-les dans la page Alertes : chacune indique la solution à appliquer.' });
+    reco.push({ priorite: 'moyenne', titre: `${nombreFr(e.alertes.length)} ${plur(e.alertes.length, 'alerte ouverte', 'alertes ouvertes')}`, action: 'Traitez-les dans la page Alertes : chacune indique la solution à appliquer.' });
   }
 
   if (e.concurrents.length < 2) {
@@ -132,7 +140,7 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
       priorite: 'basse',
       titre: 'Veille à renforcer',
       action: e.domaine
-        ? `${nombreFr(e.concurrents.length)} concurrent(s) suivi(s) dans « ${e.domaine} ». Ajoutez-en au moins deux dans la Veille.`
+        ? `${e.concurrents.length === 0 ? 'Aucun concurrent suivi' : `${nombreFr(e.concurrents.length)} ${plur(e.concurrents.length, 'concurrent suivi', 'concurrents suivis')}`} dans « ${e.domaine} ». Suivez-en au moins deux dans la Veille.`
         : 'Domaine à compléter : la veille ne peut pas être rattachée à cette page.',
     });
   }
@@ -160,6 +168,12 @@ export function construireRapport(e: EntreeRapport) {
       cible: objectif.cible,
       progression: objectif.progression,
       restant: objectif.restant,
+      // Depuis le départ du suivi : abonnés gagnés / abonnés à gagner au départ (Tsidika : 51 000 → 76 500).
+      depart: e.depart ?? null,
+      progression_depart: e.depart != null && objectif.actuel !== null && objectif.cible !== null && objectif.cible > e.depart
+        ? (objectif.actuel - e.depart) / (objectif.cible - e.depart) : null,
+      projection: objectif.projection,
+      objectif_semaine: objectif.objectifSemaine,
       rythme_observe: objectif.rythmeObserve,
       rythme_hors_pics: objectif.rythmeHorsPic,
       rythme_requis: objectif.rythmeRequis,
@@ -185,12 +199,14 @@ export function construireRapport(e: EntreeRapport) {
     })),
     formats: formats.map((f) => ({ format: f.format, publications: f.publications, score_moyen: f.scoreMoyen, score_median: f.scoreMedian })),
     meilleurs_creneaux: creneaux.meilleurs.map((c) => ({ jour: c.jour, heure: c.heure, publications: c.publications, score_moyen: c.scoreMoyen })),
+    heures_programme: e.programme ? { lundi: e.programme.lundi, heures: e.programme.preuves } : null,
     jours_de_percee: percees.map((p) => ({ jour: p.jour, gain: p.gain, publications_ce_jour: p.publicationsCeJour })),
     qualite_des_donnees: {
       publications: qualite.publications,
       avec_photo: qualite.avecPhoto,
       partages_connus: qualite.partagesConnus,
       impressions_connues: qualite.impressionsConnues,
+      vues_connues: qualite.vuesConnues,
       videos: qualite.videos,
       videos_avec_vues: qualite.videosAvecVues,
     },

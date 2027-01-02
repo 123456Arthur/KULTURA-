@@ -3,6 +3,7 @@
 // Une publication ne génère jamais deux idées (contrainte unique en base), même après relance de l’agent.
 import { db, type Requete } from './db';
 import { decimalFr } from './analyse';
+import { estSujetDate } from './programme-semaine';
 import { analyserPublication, construireReference, mediane, type LignePourReference } from './pourquoi-percee';
 
 export const JOURS_FENETRE_IDEES = 60;
@@ -72,7 +73,8 @@ export function objectifIdeePercee(s: Pick<SourcePercee, 'taux'>): string {
 /** Idées issues des publications percées : une par publication, au plus `max` par page, les plus fortes d’abord. */
 export function ideesPercees(sources: SourcePercee[], max: number = MAX_IDEES_PAR_PAGE): IdeeGeneree[] {
   const parPage = new Map<string, SourcePercee[]>();
-  for (const s of sources) parPage.set(s.pageId, [...(parPage.get(s.pageId) ?? []), s]);
+  // Un sujet daté (Noël, météo du jour, « 29 Novambra ») ne se reprend pas : on ne le propose pas.
+  for (const s of sources) if (!estSujetDate(s.accroche ?? '')) parPage.set(s.pageId, [...(parPage.get(s.pageId) ?? []), s]);
   const idees: IdeeGeneree[] = [];
   for (const groupe of parPage.values()) {
     const meilleures = [...groupe].sort((a, b) => b.taux / b.mediane - a.taux / a.mediane).slice(0, max);

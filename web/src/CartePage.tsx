@@ -14,6 +14,8 @@ export type PageCarte = {
   a_photo_couverture?: boolean;
   followers_actuels: number | null;
   followers_cibles: number;
+  /** Abonnés au départ du suivi (réglages de la page). */
+  followers_initiaux?: number | null;
   progression: number | null;
 };
 

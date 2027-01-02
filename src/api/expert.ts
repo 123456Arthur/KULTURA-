@@ -7,7 +7,7 @@ import { calculerTableauGlobal } from '../lib/tableau-global';
 import { solutionAlerte } from '../lib/alertes';
 import { construireRapport } from '../lib/rapport';
 import { analyserImageIA } from '../lib/analyse-ia';
-import { resumeProgrammeSemaine } from './objectifs';
+import { resumeProgrammeSemaine, rythmesDesPages } from './objectifs';
 
 const FUSEAU = 'Indian/Antananarivo';
 const MAX_CAPTURE_OCTETS = 3 * 1024 * 1024;
@@ -98,7 +98,7 @@ export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
     if (!expert) return reply.code(404).send({ erreur: 'Page introuvable' });
 
     const page = (await db().query(
-      `SELECT id, nom, code, domaine, statut, to_char(date_cible, 'YYYY-MM-DD') AS date_cible, followers_cibles
+      `SELECT id, nom, code, domaine, statut, to_char(date_cible, 'YYYY-MM-DD') AS date_cible, followers_cibles, followers_initiaux
          FROM pages WHERE code = $1 AND lower(code) <> 'btc'`,
       [code],
     )).rows[0];
@@ -106,7 +106,7 @@ export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
 
     const maintenant = new Date();
     const debut = new Date(maintenant.getTime() - 30 * 86_400_000);
-    const tableau = await calculerTableauGlobal(debut, maintenant);
+    const tableau = await calculerTableauGlobal(debut, maintenant, await rythmesDesPages().catch(() => new Map()));
     const ligne = tableau.pages.find((p: { code: string }) => p.code === code) as
       | { score: number | null; score_partiel: boolean; score_forts: string[]; score_faibles: string[] }
       | undefined;
@@ -149,6 +149,8 @@ export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
       analyse: expert,
       cible: page.followers_cibles,
       dateCible: page.date_cible,
+      depart: page.followers_initiaux ?? null,
+      programme: await resumeProgrammeSemaine(code).catch(() => null),
       note,
       periode: { debut: repere?.premiere ?? repere?.aujourdhui ?? '', fin: repere?.aujourdhui ?? '' },
       derniereLe: repere?.derniere ? new Date(repere.derniere) : null,

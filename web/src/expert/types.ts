@@ -46,7 +46,7 @@ export type ObjectifExpert = {
 };
 
 /** Résumé du programme de la semaine en cours (heures, formats, objectif) : il fait foi pour le Coach et les agents. */
-export type ResumeProgrammeExpert = { lundi: string; total: number; reels: number; albums: number; photos: number; heures: number[]; abonnesSemaine: number | null };
+export type ResumeProgrammeExpert = { lundi: string; total: number; reels: number; albums: number; photos: number; heures: number[]; heuresSeDetachent?: boolean | null; abonnesSemaine: number | null };
 
 export type Insight = {
   niveau: 'succes' | 'attention' | 'alerte' | 'percee' | 'info';

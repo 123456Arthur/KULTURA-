@@ -107,6 +107,9 @@ describe('programme de la semaine', () => {
     expect(reelsDeLaSemaine(21, true)).toBe(3);
     expect(reelsDeLaSemaine(10, true)).toBe(2);
     expect(reelsDeLaSemaine(1, false)).toBe(1);
+    // Une page qui fait déjà 7,5 vidéos par semaine en garde 8 (jamais moins qu'elle n'en fait), au plus la moitié de la semaine.
+    expect(reelsDeLaSemaine(21, true, 7.5)).toBe(8);
+    expect(reelsDeLaSemaine(10, true, 9)).toBe(5);
     const p = construireProgramme(entree({ formats: [{ format: 'photo', n: 600, mediane: 10 }, { format: 'vidéo', n: 40, mediane: 14 }] }));
     const reel = p.creneaux.find((c) => c.format === 'reel');
     expect(reel?.pourquoi).toContain(`Test Reels : ${p.reels} par semaine`);
@@ -120,6 +123,18 @@ describe('programme de la semaine', () => {
     const heures = new Set(p.creneaux.map((c) => c.heure).filter((h) => h !== null));
     expect(heures.has(5)).toBe(true);
     expect(heures.has(4)).toBe(false);
+  });
+
+  it('ne fait passer une heure devant qu’avec 20 % d’écart, et le dit quand aucune ne se détache', () => {
+    const serrees = [{ debut: 9, n: 264, mediane: 11 }, { debut: 12, n: 119, mediane: 11 }, { debut: 15, n: 152, mediane: 11.5 }];
+    const p = construireProgramme(entree({ tranches: serrees }));
+    expect(p.heuresSeDetachent).toBe(false);
+    // À égalité, la tranche la plus utilisée (la mieux mesurée) passe d'abord.
+    expect(p.heures[0]).toBe(10);
+    expect(p.reperes.some((r) => r.startsWith('Heures : aucune tranche'))).toBe(true);
+    const nette = construireProgramme(entree({ tranches: [{ debut: 18, n: 40, mediane: 20 }, { debut: 9, n: 200, mediane: 11 }] }));
+    expect(nette.heuresSeDetachent).toBe(true);
+    expect(nette.heures[0]).toBe(19);
   });
 
   it('garde au moins 2 h entre deux créneaux d’une journée, même avec les heures habituelles', () => {

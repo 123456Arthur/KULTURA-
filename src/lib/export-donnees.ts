@@ -133,8 +133,10 @@ export type DonneesExport = {
   genereLe: Date;
   pages: PageExport[];
   publications: PublicationExport[];
-  /** Tous les relevés des publications de la période (feuille « Évolution »). */
+  /** Les relevés les plus récents des publications de la période (feuille « Évolution », au plus MAX_RELEVES_EXCEL). */
   releves?: ReleveExport[];
+  /** Nombre total de relevés sur la période (tous sont dans l'export CSV « Relevés »). */
+  relevesTotal?: number;
   abonnes: SerieAbonnes[];
   alertes: AlerteExport[];
   miniatures: Map<string, Miniature>;
@@ -164,11 +166,16 @@ export function classerPublications(publications: PublicationExport[]): Publicat
       || b.publieeUtc.getTime() - a.publieeUtc.getTime());
 }
 
+/** Relevés au plus dans la feuille « Évolution » du classeur (les plus récents). Tous sont dans l'export CSV « Relevés ». */
+export const MAX_RELEVES_EXCEL = 2500;
+
 export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Date = new Date()): Promise<DonneesExport> {
   const { debut, fin } = bornesPeriode(periode);
   const filtrePage = periode.page;
 
-  const global = await calculerTableauGlobal(debut, fin);
+  // Même note que l'écran : le rythme tenu vient de Cap 2027 (import dynamique : pas de dépendance circulaire).
+  const { rythmesDesPages } = await import('../api/objectifs');
+  const global = await calculerTableauGlobal(debut, fin, await rythmesDesPages().catch(() => new Map()));
 
   const statuts = (await db().query(
     `SELECT code, statut FROM pages WHERE lower(code) <> 'btc'`)).rows as { code: string; statut: string }[];
@@ -251,18 +258,25 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     aPhoto: Boolean(r.a_photo),
   }));
 
-  // Chaque relevé (capture, import, actualisation) : la feuille « Évolution » montre leur suite dans le temps.
-  const { rows: lignesReleves } = await db().query(
-    `SELECT mp.post_id, pg.nom AS page, p.published_at, mp.mesure_le, mp.age_heures, mp.origine,
-            mp.likes, mp.comments, mp.shares, mp.views, mp.reach, mp.followers_at_capture, mp.engagement_rate
-       FROM mesures_publication mp
+  // Relevés (capture, import, actualisation) : la feuille « Évolution » montre les plus récents, au plus
+  // MAX_RELEVES_EXCEL. Au-delà, le classeur ne tient plus dans la mémoire du serveur gratuit (512 Mo) :
+  // tous les relevés sont dans l'export CSV « Relevés ».
+  const filtreReleves = `FROM mesures_publication mp
        JOIN posts p ON p.id = mp.post_id
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
       WHERE ($1::date IS NULL OR p.published_at >= ($1::date)::timestamp AT TIME ZONE $4)
         AND ($2::date IS NULL OR p.published_at < (($2::date) + 1)::timestamp AT TIME ZONE $4)
-        AND ($3::text IS NULL OR pg.code = $3)
-      ORDER BY p.published_at ASC, mp.mesure_le ASC`,
-    [periode.du, periode.au, filtrePage, FUSEAU],
+        AND ($3::text IS NULL OR pg.code = $3)`;
+  const relevesTotal = Number((await db().query(`SELECT count(*)::int AS n ${filtreReleves}`, [periode.du, periode.au, filtrePage, FUSEAU])).rows[0]?.n ?? 0);
+  const { rows: lignesReleves } = await db().query(
+    `SELECT * FROM (
+       SELECT mp.post_id, pg.nom AS page, p.published_at, mp.mesure_le, mp.age_heures, mp.origine,
+              mp.likes, mp.comments, mp.shares, mp.views, mp.reach, mp.followers_at_capture, mp.engagement_rate
+         ${filtreReleves}
+        ORDER BY mp.mesure_le DESC
+        LIMIT $5
+     ) r ORDER BY r.published_at ASC, r.mesure_le ASC`,
+    [periode.du, periode.au, filtrePage, FUSEAU, MAX_RELEVES_EXCEL],
   );
   const releves: ReleveExport[] = lignesReleves.map((r) => ({
     publicationId: String(r.post_id),
@@ -336,5 +350,5 @@ export async function chargerDonneesExport(periode: PeriodeExport, genereLe: Dat
     if (ligne) profil = { mime: ligne.mime, contenu: ligne.contenu as Buffer };
   }
 
-  return { periode, genereLe, pages, publications, releves, abonnes, alertes, miniatures, profil };
+  return { periode, genereLe, pages, publications, releves, relevesTotal, abonnes, alertes, miniatures, profil };
 }

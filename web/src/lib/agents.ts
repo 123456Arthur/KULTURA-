@@ -42,7 +42,7 @@ export type DonneesAgents = {
   top: { publication: { texte: string; format: string | null } }[];
   creneaux: { meilleurs: (Creneau & { publications: number; scoreMoyen: number | null })[] };
   /** Le programme de la semaine : ses heures et ses formats font foi pour les agents. */
-  programme?: { total: number; reels: number; albums: number; photos: number; heures: number[]; abonnesSemaine: number | null } | null;
+  programme?: { total: number; reels: number; albums: number; photos: number; heures: number[]; heuresSeDetachent?: boolean | null; abonnesSemaine: number | null } | null;
 };
 
 /** Au moins 8 publications mesurées par format pour comparer, comme le Programme. */
@@ -271,7 +271,9 @@ function agentPlanning(d: DonneesAgents): Agent {
     return {
       ...base,
       etat: 'succes',
-      constat: `Les heures du Programme de la semaine : ${d.programme.heures.map((h) => `${h} h`).join(', ')} (tranches de 3 h les plus fortes de la page sur 90 jours, au moins 8 publications mesurées chacune).`,
+      constat: d.programme.heuresSeDetachent === false
+        ? `Les heures du Programme de la semaine : ${d.programme.heures.map((h) => `${h} h`).join(', ')}. Aucune tranche de 3 h ne se détache (moins de 20 % d’écart sur 90 jours) : ce sont les heures où la page publie le plus.`
+        : `Les heures du Programme de la semaine : ${d.programme.heures.map((h) => `${h} h`).join(', ')} (tranches de 3 h les plus fortes de la page sur 90 jours, au moins 8 publications mesurées chacune).`,
       action: 'Placer les publications importantes (lancement, appel à l’action, sujet fort) sur ces heures, au moins 2 heures entre deux.',
       // Les cases jour et heure (moyennes sur 3 publications) ne sont pas citées ici : elles contrediraient le Programme.
       preuves: [

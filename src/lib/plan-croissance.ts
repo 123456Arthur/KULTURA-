@@ -290,9 +290,11 @@ export function leviersDeCroissance(args: {
 
   // 4. Vidéos (Reels).
   const cibleVideo = partVideoConseillee(o.ambition);
-  if (pub.partVideo !== null && pub.formatsConnus >= 10 && pub.partVideo < cibleVideo.min) {
-    // Le même nombre de Reels que le Programme de la semaine (un test faisable seul, puis on mesure).
-    const visees = reelsDeLaSemaine(palierVolume, o.ambition === 'tres_ambitieux');
+  // Le même nombre de Reels que le Programme de la semaine ; le levier ne sort que si la page en publie moins
+  // (une page qui fait déjà 7 vidéos par semaine n'a pas « pas assez de Reels » parce que ses photos sont nombreuses).
+  const videosParSemaine = pub.nbVideo / 4;
+  const visees = reelsDeLaSemaine(palierVolume, o.ambition === 'tres_ambitieux', videosParSemaine);
+  if (pub.partVideo !== null && pub.formatsConnus >= 10 && pub.partVideo < cibleVideo.min && Math.round(videosParSemaine) < visees) {
     leviers.push({
       id: 'video',
       niveau: o.ambition === 'tres_ambitieux' && pub.partVideo < 0.15 ? 'alerte' : 'attention',

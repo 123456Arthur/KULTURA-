@@ -94,7 +94,9 @@ export async function telechargerFichier(chemin: string, nomParDefaut: string): 
       throw new Error('Ta session a expiré : reconnecte-toi, puis réessaie.');
     }
     if (res.status >= 500) {
-      throw new Error('Le serveur est occupé ou se réveille (hébergement gratuit). Réessaie dans une minute.');
+      // Le serveur peut expliquer (par exemple un classeur trop lourd) : son message passe avant le message général.
+      const corps = (await res.json().catch(() => ({}))) as { erreur?: string };
+      throw new Error(corps.erreur ?? 'Le serveur est occupé ou se réveille (hébergement gratuit). Réessaie dans une minute.');
     }
     const corps = (await res.json().catch(() => ({}))) as { erreur?: string };
     throw new Error(corps.erreur ?? `Le téléchargement a échoué (erreur ${res.status}).`);

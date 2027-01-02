@@ -72,6 +72,7 @@ export default function Coach() {
       formats: formats.map((f) => f.format),
       // Même règle que le Programme : un format ne se détache qu'avec 20 % d'écart.
       formatsEnTete: formats.filter((f) => (f.scoreMedian ?? 0) >= (formats[0]?.scoreMedian ?? 0) / 1.2).map((f) => f.format),
+      reelsAuProgramme: d?.programme?.reels ?? 0,
     },
   );
 

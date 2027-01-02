@@ -217,9 +217,17 @@ export function graphiqueEngagementHebdo(semaines: SemaineGraphique[], moyenne: 
 }
 
 /** Rend un SVG en PNG. Renvoie null si le moteur d'image est indisponible. */
+/** Bibliothèque d'images réglée pour la mémoire du serveur gratuit : pas de cache, un seul fil de calcul. */
+async function sharpEconome() {
+  const { default: sharp } = await import('sharp');
+  sharp.cache(false);
+  sharp.concurrency(1);
+  return sharp;
+}
+
 export async function versPng(svg: string): Promise<Buffer | null> {
   try {
-    const { default: sharp } = await import('sharp');
+    const sharp = await sharpEconome();
     return await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
   } catch (erreur) {
     console.warn('Graphique non généré :', erreur);
@@ -230,7 +238,7 @@ export async function versPng(svg: string): Promise<Buffer | null> {
 /** Miniature carrée en JPEG (photos de publication et de profil). Renvoie null si l'image est illisible. */
 export async function miniatureJpeg(contenu: Buffer, cote = 240): Promise<Buffer | null> {
   try {
-    const { default: sharp } = await import('sharp');
+    const sharp = await sharpEconome();
     return await sharp(contenu)
       .rotate()
       .resize(cote, cote, { fit: 'cover', position: 'centre' })

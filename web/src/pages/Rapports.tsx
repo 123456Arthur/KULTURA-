@@ -25,6 +25,14 @@ type Rapport = {
     rythme_requis: number | null;
     jours_restants: number | null;
     en_retard: boolean | null;
+    verdict?: 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer';
+    rythme_tenu?: number | null;
+    abonnes_requis_par_mois?: number | null;
+    abonnes_gagnes_par_mois?: number | null;
+    projection?: number | null;
+    depart?: number | null;
+    progression_depart?: number | null;
+    objectif_semaine?: number | null;
     publications: number;
     publications_mesurees: number;
     derniere_publication: string | null;
@@ -41,12 +49,14 @@ type Rapport = {
   }[];
   formats: { format: string; publications: number; score_moyen: number | null; score_median: number | null }[];
   meilleurs_creneaux: { jour: string; heure: number; publications: number; score_moyen: number | null }[];
+  heures_programme?: { lundi: string; heures: { heure: number; preuve: string | null }[] } | null;
   jours_de_percee: { jour: string; gain: number; publications_ce_jour: number }[];
   qualite_des_donnees: {
     publications: number;
     avec_photo: number;
     partages_connus: number;
     impressions_connues: number;
+    vues_connues?: number;
     videos: number;
     videos_avec_vues: number;
   };
@@ -70,7 +80,25 @@ const LIBELLE_NIVEAU: Record<string, string> = {
   info: 'Information',
 };
 
-const decimal = (v: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(v);
+const signe = (v: number) => `${v >= 0 ? '+' : '−'}${nombre(Math.abs(Math.round(v)))}`;
+
+/** Les mots du verdict, les mêmes que Cap 2027 et le tableau de bord. */
+const MOTS_VERDICT: Record<string, string> = {
+  atteint: 'Objectif atteint',
+  en_avance: 'En avance sur le rythme',
+  dans_le_rythme: 'Dans le rythme',
+  a_accelerer: 'Rythme à accélérer',
+  en_retard: 'En retard sur le rythme',
+  a_completer: A_COMPLETER,
+};
+
+/** Première ligne d'une légende, coupée proprement : le rapport ne recopie pas toute la publication. */
+function accroche(texte: string | null): string | null {
+  const t = (texte ?? '').trim();
+  if (!t) return null;
+  const ligne = t.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? t;
+  return ligne.length > 160 ? `${ligne.slice(0, 157).trimEnd()}…` : ligne;
+}
 
 /** Date « AAAA-MM-JJ » calculée à Madagascar, en lettres. */
 function dateJour(jour: string): string {
@@ -103,7 +131,9 @@ export default function Rapports() {
             <strong>{p.nom}</strong>
             <span className="discret">{p.domaine ?? A_COMPLETER}</span>
             <span className="discret">
-              Progression : {p.progression === null ? A_COMPLETER : pourcentage(p.progression, 1)}
+              Depuis le départ : {p.followers_initiaux == null || p.followers_actuels === null || p.followers_cibles <= p.followers_initiaux
+                ? A_COMPLETER
+                : `${pourcentage(Math.max(0, (p.followers_actuels - p.followers_initiaux) / (p.followers_cibles - p.followers_initiaux)) * 100, 1)} du chemin`}
             </span>
             <span className="rapport-carte-action">Ouvrir le rapport <ArrowRight size={16} aria-hidden="true" /></span>
           </Link>
@@ -174,24 +204,30 @@ export function RapportPage() {
             detail={r.page.date_cible ? `Date visée : ${dateJour(r.page.date_cible)}` : undefined}
           />
           <Kpi
-            libelle="Progression"
-            valeur={s.progression === null ? A_COMPLETER : pourcentage(s.progression, 1)}
-            detail={s.restant === null ? undefined : `Il reste ${nombre(s.restant)} abonnés`}
+            libelle="Depuis le départ"
+            valeur={s.progression_depart == null ? A_COMPLETER : pourcentage(s.progression_depart * 100, 1)}
+            detail={s.depart == null || s.abonnes === null || s.cible === null
+              ? 'Abonnés au départ : À compléter (Réglages)'
+              : `${signe(s.abonnes - s.depart)} sur ${nombre(s.cible - s.depart)} à gagner (départ : ${nombre(s.depart)})`}
           />
           <Kpi
-            libelle="Rythme observé"
-            valeur={s.rythme_observe === null ? INDISPONIBLE : `${decimal(s.rythme_observe)} / jour`}
-            detail={s.rythme_hors_pics === null ? undefined : `Hors pics : ${decimal(s.rythme_hors_pics)} / jour`}
+            libelle="Rythme des 30 derniers jours"
+            valeur={s.abonnes_gagnes_par_mois == null ? A_COMPLETER : `${signe(s.abonnes_gagnes_par_mois)} / mois`}
+            detail={s.abonnes_requis_par_mois == null ? 'Rythme requis : À compléter' : `Requis : ${signe(s.abonnes_requis_par_mois)} / mois${s.rythme_tenu == null ? '' : ` (${Math.round(s.rythme_tenu * 100)} % tenu)`}`}
           />
           <Kpi
-            libelle="Rythme requis"
-            valeur={s.rythme_requis === null ? A_COMPLETER : `${decimal(s.rythme_requis)} / jour`}
-            detail="Pour atteindre l’objectif à temps"
+            libelle="État"
+            valeur={s.verdict ? MOTS_VERDICT[s.verdict] ?? A_COMPLETER : A_COMPLETER}
+            detail={s.projection == null || s.cible === null || s.restant === 0
+              ? (s.jours_restants === null ? undefined : `${nombre(s.jours_restants)} jours restants`)
+              : s.projection < s.cible
+                ? `À ce rythme : ${nombre(s.projection)} abonnés à l’échéance, ${nombre(s.cible - s.projection)} de moins que la cible`
+                : `À ce rythme : ${nombre(s.projection)} abonnés à l’échéance`}
           />
           <Kpi
-            libelle="Jours restants"
-            valeur={s.jours_restants === null ? A_COMPLETER : `${nombre(s.jours_restants)} j`}
-            detail={s.en_retard === null ? undefined : s.en_retard ? 'Objectif en retard au rythme actuel' : 'Objectif sur la trajectoire'}
+            libelle="Objectif de la semaine"
+            valeur={s.objectif_semaine == null ? A_COMPLETER : `${signe(s.objectif_semaine)} abonnés`}
+            detail="Le même chiffre que le Programme et le Débrief"
           />
           <Kpi
             libelle="Publications mesurées"
@@ -239,8 +275,8 @@ export function RapportPage() {
           {r.meilleures_publications.map((t) => (
             <li key={t.rang}>
               <div className="rapport-top-entete">
-                <span className="rang">{t.rang}</span>
-                <strong>{t.texte?.trim() ? t.texte : A_COMPLETER}</strong>
+                <span className="rapport-rang" aria-label={`Rang ${t.rang}`}>{t.rang}</span>
+                <strong className={accroche(t.texte) ? undefined : 'sans-texte'}>{accroche(t.texte) ?? 'Publication sans texte'}</strong>
               </div>
               <div className="discret">
                 {t.format ?? A_COMPLETER} · {t.publiee_le ? dateLocale(t.publiee_le) : A_COMPLETER} · score {scoreBrut(t.score)}
@@ -260,34 +296,41 @@ export function RapportPage() {
           {r.formats.length === 0 ? <p className="discret">{A_COMPLETER}</p> : (
             <div className="rapport-table-wrap">
             <table className="rapport-table">
-              <thead><tr><th>Format</th><th>Publications</th><th>Score moyen</th><th>Score médian</th></tr></thead>
+              <thead><tr><th>Format</th><th>Publications</th><th>Médiane</th><th>Moyenne</th></tr></thead>
               <tbody>
                 {r.formats.map((f) => (
-                  <tr key={f.format}>
+                  <tr key={f.format} className={f.publications < 8 ? 'petit-echantillon' : undefined}>
                     <td>{f.format}</td>
-                    <td>{nombre(f.publications)}</td>
-                    <td>{scoreBrut(f.score_moyen)}</td>
+                    <td>{nombre(f.publications)}{f.publications < 8 ? ' *' : ''}</td>
                     <td>{scoreBrut(f.score_median)}</td>
+                    <td>{scoreBrut(f.score_moyen)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             </div>
           )}
+          <p className="discret rapport-note-table">
+            Classés par médiane (réactions + commentaires) : une seule publication virale ne tire pas le classement.
+            {r.formats.some((f) => f.publications < 8) ? ' * Moins de 8 publications : trop peu pour comparer.' : ''}
+          </p>
         </section>
 
         <section className="rapport-bloc" aria-labelledby="creneaux-titre">
-          <h2 id="creneaux-titre">Meilleurs moments</h2>
-          {r.meilleurs_creneaux.length === 0 ? <p className="discret">{A_COMPLETER}</p> : (
+          <h2 id="creneaux-titre">Heures du Programme</h2>
+          {!r.heures_programme || r.heures_programme.heures.length === 0 ? (
+            <p className="discret">{A_COMPLETER} : il faut au moins 8 publications mesurées dans une même tranche de 3 h.</p>
+          ) : (
             <ul className="rapport-liste">
-              {r.meilleurs_creneaux.map((c) => (
-                <li key={`${c.jour}-${c.heure}`}>
-                  <strong>{c.jour} à {c.heure} h</strong>
-                  <span className="discret">{nombre(c.publications)} publication{c.publications > 1 ? 's' : ''} · score moyen {scoreBrut(c.score_moyen)}</span>
+              {r.heures_programme.heures.map((h) => (
+                <li key={h.heure}>
+                  <strong>{h.heure} h</strong>
+                  <span className="discret">{h.preuve ?? A_COMPLETER}</span>
                 </li>
               ))}
             </ul>
           )}
+          <Link className="lien-discret no-print" to={`/semaine?page=${encodeURIComponent(r.page.code)}`}>Voir le Programme de la semaine</Link>
         </section>
       </div>
 
@@ -298,7 +341,7 @@ export function RapportPage() {
             {r.jours_de_percee.map((p) => (
               <li key={p.jour}>
                 <strong>{dateJour(p.jour)}</strong>
-                <span className="discret">+{nombre(p.gain)} abonnés · {nombre(p.publications_ce_jour)} publication{p.publications_ce_jour > 1 ? 's' : ''} ce jour-là</span>
+                <span className="discret">+{nombre(p.gain)} abonnés · {p.publications_ce_jour === 0 ? 'aucune publication' : `${nombre(p.publications_ce_jour)} publication${p.publications_ce_jour > 1 ? 's' : ''}`} ce jour-là · la publication qui l’explique le mieux est citée dans « Analyse et conseils »</span>
               </li>
             ))}
           </ul>
@@ -310,7 +353,7 @@ export function RapportPage() {
         <ul className="rapport-liste">
           <li><strong>Photos</strong><span className="discret">{nombre(r.qualite_des_donnees.avec_photo)} sur {nombre(r.qualite_des_donnees.publications)} publications</span></li>
           <li><strong>Partages connus</strong><span className="discret">{nombre(r.qualite_des_donnees.partages_connus)} sur {nombre(r.qualite_des_donnees.publications)}</span></li>
-          <li><strong>Impressions connues</strong><span className="discret">{nombre(r.qualite_des_donnees.impressions_connues)} sur {nombre(r.qualite_des_donnees.publications)}</span></li>
+          <li><strong>Vues connues</strong><span className="discret">{r.qualite_des_donnees.vues_connues === undefined ? A_COMPLETER : `${nombre(r.qualite_des_donnees.vues_connues)} sur ${nombre(r.qualite_des_donnees.publications)}`}</span></li>
           <li><strong>Vidéos avec vues</strong><span className="discret">{nombre(r.qualite_des_donnees.videos_avec_vues)} sur {nombre(r.qualite_des_donnees.videos)}</span></li>
         </ul>
       </section>

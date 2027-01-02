@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { db, fermer } from '../src/lib/db';
-import { fixerProgramme, lireProgrammeFixe } from '../src/lib/programme-fixe';
+import { fixerProgramme, lireProgrammeFixe, mettreAJourProgramme } from '../src/lib/programme-fixe';
 import { lundiDuProgramme } from '../src/api/objectifs';
 
 const BASE_LOCALE = Boolean(process.env.DATABASE_URL)
@@ -61,8 +61,18 @@ describe.skipIf(!BASE_LOCALE)('programme fixé', () => {
     const suivante = await fixerProgramme(pageId, '2027-01-11', { total: 7 }, 2);
     expect(suivante.contenu).toEqual({ total: 7 });
 
-    // Une version plus ancienne du calcul ne lit pas un programme fixé par une version plus récente.
+    // Une version plus ancienne du calcul ne lit pas un programme fixé par une version plus récente…
     expect(await lireProgrammeFixe(pageId, '2027-01-11', 1)).toBeNull();
+    // … mais, après un retour en arrière du code, la fixation renvoie celui qui existe au lieu d'échouer.
+    const retour = await fixerProgramme(pageId, '2027-01-11', { total: 99 }, 1);
+    expect(retour.contenu).toEqual({ total: 7 });
+    expect(retour.version).toBe(2);
+
+    // Nouvelle version du calcul en cours de semaine : la mise à jour ne remplace qu'une version plus ancienne.
+    const maj = await mettreAJourProgramme(pageId, '2027-01-11', { total: 8 }, 3);
+    expect(maj?.contenu).toEqual({ total: 8 });
+    expect(await mettreAJourProgramme(pageId, '2027-01-11', { total: 9 }, 3)).toBeNull();
+    expect((await lireProgrammeFixe(pageId, '2027-01-11', 3))?.contenu).toEqual({ total: 8 });
 
     // La suppression de la page efface ses programmes.
     await db().query(`DELETE FROM pages WHERE id = $1`, [pageId]);

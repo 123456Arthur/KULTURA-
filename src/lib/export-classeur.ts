@@ -126,6 +126,7 @@ const fr = (valeur: number, decimales = 0): string =>
     .replace(/[\u202F\u00A0]/g, ' ');
 const pourcent = (taux: number, decimales = 2): string => `${fr(taux * 100, decimales)} %`;
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const nombreFr = (n: number): string => new Intl.NumberFormat('fr-FR').format(n);
 const naif = (date: Date): Date => heureLocale(date);
 /** Numéro de série Excel de l’heure de Madagascar (partie entière = jour, partie décimale = heure). */
 const serieDe = (date: Date): number => naif(date).getTime() / JOUR + EPOQUE_EXCEL;
@@ -306,6 +307,17 @@ const estLibelleAbsent = (valeur: unknown): boolean =>
   typeof valeur === 'string' &&
   (LIBELLES_ABSENTS.has(valeur) || valeur.startsWith('Prévue le ') || valeur.startsWith('En attente de mesure'));
 
+// Objets de style partagés : des milliers de cellules ont la même police, le même alignement et la même bordure.
+// Un objet par combinaison (jamais modifié ensuite) au lieu d'un objet par cellule : l'export des 7 pages
+// dépassait la mémoire du serveur gratuit (512 Mo) et le faisait redémarrer.
+const stylesPartages = new Map<string, unknown>();
+function partage<T>(cle: string, creer: () => T): T {
+  let v = stylesPartages.get(cle) as T | undefined;
+  if (v === undefined) { v = Object.freeze(creer()) as T; stylesPartages.set(cle, v); }
+  return v;
+}
+const BORDURE_FINE = Object.freeze({ bottom: Object.freeze({ style: 'thin', color: Object.freeze({ argb: COULEUR.bordure }) }) }) as Partial<ExcelJS.Borders>;
+
 function ecrire(ws: ExcelJS.Worksheet, ligne: number, colonne: number, valeur: ExcelJS.CellValue, style: Style = {}): ExcelJS.Cell {
   const cellule = ws.getCell(ligne, colonne);
   cellule.value = valeur;
@@ -314,25 +326,28 @@ function ecrire(ws: ExcelJS.Worksheet, ligne: number, colonne: number, valeur: E
     ? (valeur as { result?: unknown }).result
     : valeur;
   const absent = estLibelleAbsent(affiche);
-  cellule.font = {
-    name: style.police ?? POLICE.corps,
-    size: style.taille ?? (absent ? 9 : 10),
-    bold: style.gras ?? false,
-    italic: style.italique ?? absent,
-    color: { argb: absent ? COULEUR.discret : (style.couleur ?? COULEUR.texte) },
-  };
+  const nom = style.police ?? POLICE.corps;
+  const taille = style.taille ?? (absent ? 9 : 10);
+  const gras = style.gras ?? false;
+  const italique = style.italique ?? absent;
+  const couleur = absent ? COULEUR.discret : (style.couleur ?? COULEUR.texte);
+  cellule.font = partage(`f|${nom}|${taille}|${gras}|${italique}|${couleur}`, () => ({
+    name: nom, size: taille, bold: gras, italic: italique, color: { argb: couleur },
+  })) as Partial<ExcelJS.Font>;
   const horizontal = style.horizontal ?? 'left';
-  cellule.alignment = {
+  const retour = style.retour ?? absent;
+  const reduire = style.reduire ?? false;
+  cellule.alignment = partage(`a|${horizontal}|${retour}|${reduire}`, () => ({
     vertical: 'middle',
     horizontal,
     // Un petit retrait sur les côtés sépare les cellules voisines : les textes ne se touchent plus.
     indent: horizontal === 'center' ? 0 : 1,
-    wrapText: style.retour ?? absent,
-    shrinkToFit: style.reduire ?? false,
-  };
-  if (style.fond) cellule.fill = remplir(style.fond);
+    wrapText: retour,
+    shrinkToFit: reduire,
+  })) as Partial<ExcelJS.Alignment>;
+  if (style.fond) cellule.fill = partage(`r|${style.fond}`, () => remplir(style.fond as string));
   if (style.format) cellule.numFmt = style.format;
-  if (!style.pasDeBordure) cellule.border = { bottom: { style: 'thin', color: { argb: COULEUR.bordure } } };
+  if (!style.pasDeBordure) cellule.border = BORDURE_FINE;
   return cellule;
 }
 
@@ -391,6 +406,7 @@ const STYLE_FEUILLE = { views: [{ showGridLines: false }] };
 
 export async function construireClasseurPilotage(donnees: DonneesExport): Promise<Buffer> {
   const { periode, genereLe, pages, publications, releves = [], abonnes, alertes, miniatures, profil } = donnees;
+  const relevesTotal = donnees.relevesTotal ?? releves.length;
   const { debut, fin } = bornesPeriode(periode);
   const du = formatIso(periode.du);
   const au = formatIso(periode.au);
@@ -591,7 +607,7 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   largeurs(wsEv, colonnesEv);
   miseEnPage(wsEv);
   titreFeuille(wsEv, colonnesEv.length, 'Évolution : chaque relevé',
-    `${pluriel(nReleves, 'relevé')} sur ${pluriel(nPub, 'publication')} du ${du} au ${au}${periode.page ? ` · ${periode.page}` : ''} · heure de Madagascar · édité le ${libelleDate(genereLe)} à ${libelleHeure(genereLe)}`);
+    `${relevesTotal > nReleves ? `Les ${nombreFr(nReleves)} relevés les plus récents sur ${nombreFr(relevesTotal)} (tous dans l’export CSV « Relevés »)` : pluriel(nReleves, 'relevé')} sur ${pluriel(nPub, 'publication')} du ${du} au ${au}${periode.page ? ` · ${periode.page}` : ''} · heure de Madagascar · édité le ${libelleDate(genereLe)} à ${libelleHeure(genereLe)}`);
   entetes(wsEv, 5, [
     'Page', 'Publiée le', 'Relevé le', 'Âge (jours)', 'Origine du relevé', 'J’aime', 'Commentaires', 'Partages',
     'Vues', 'Portée', 'Abonnés au relevé', 'Taux d’engagement (abonnés)',

@@ -118,8 +118,15 @@ function score(p: PublicationAtelier): number | null {
 /** Première ligne non vide du texte, espaces réduits, coupée à 120 caractères. */
 export function premiereLigne(texte: string | null): string | null {
   if (!texte) return null;
-  const ligne = texte.split(/\r?\n/).map(nettoyer).find((l) => l !== '');
-  return ligne ? coupe(ligne, MAX_ACCROCHE) : null;
+  const lignes = texte.split(/\r?\n/).map(nettoyer).filter((l) => l !== '');
+  const premiere = lignes[0];
+  if (!premiere) return null;
+  // Une première ligne qui n'est qu'un en-tête (« CHINE: », « 🇮🇳 INDE », « FLASH - MALI ») ne dit pas le sujet :
+  // on y ajoute la ligne suivante.
+  const mots = premiere.split(/\s+/).filter((m) => /\p{L}/u.test(m));
+  const entete = (mots.length <= 2 || /[:：]\s*$/.test(premiere)) && lignes[1];
+  const ligne = entete ? `${premiere.replace(/\s*[:：]\s*$/, '')} : ${lignes[1]}` : premiere;
+  return coupe(ligne, MAX_ACCROCHE);
 }
 
 /** La dernière phrase qui invite à réagir : une question ou un appel à l’action. Null si le texte n’en contient pas. */

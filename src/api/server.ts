@@ -21,21 +21,21 @@ import { enregistrerComptes } from './comptes';
 import { enregistrerReinitialisation } from './reinitialisation';
 import { auditer } from '../lib/audit';
 import { LONGUEUR_MAX_MOT_DE_PASSE, lireDateSaisie } from '../lib/securite';
-import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
+import { COLONNES_PUBLICATIONS, COLONNES_RELEVES, FUSEAU, validerPeriodeExport, versCsv } from '../lib/exports';
 import { STATUT_CAPTURE_FR, libelleManquant, manquantesReelles, texteIndisponibles } from '../lib/mesure';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer, dechiffrer } from '../lib/secrets';
 import { progressionAbonnes, tauxEngagement } from '../lib/calculs';
 import { calculerTableauGlobal } from '../lib/tableau-global';
-import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
-import { construireClasseurPilotage } from '../lib/export-classeur';
+import { aujourdhuiMadagascar, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
+import { ExportTropLourd, construireClasseurDansUnFil } from '../lib/export-en-fil';
 import { creerCacheExport } from '../lib/export-cache';
 import { enregistrerExpert } from './expert';
 import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
 import { mesurerImage } from '../lib/image-stats';
 import { enregistrerVeille } from './veille';
 import { enregistrerAtelier } from './atelier';
-import { donneesCapExport, enregistrerObjectifs, verdictsDesPages } from './objectifs';
+import { enregistrerObjectifs, rythmesDesPages, verdictsDesPages } from './objectifs';
 import { enregistrerDebrief } from './debrief';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
 import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
@@ -256,7 +256,7 @@ app.get('/api/dashboard/global', async (req, reply) => {
   const fin = finSaisie ?? new Date();
 
   // Calcul partagé avec l'export Excel (tableau-global.ts) : mêmes chiffres à l'écran et dans le fichier.
-  const tableau = await calculerTableauGlobal(debut, fin);
+  const tableau = await calculerTableauGlobal(debut, fin, await rythmesDesPages().catch(() => new Map()));
   return { periode: { debut, fin }, ...tableau };
 });
 
@@ -775,27 +775,92 @@ app.get('/api/exports/publications.csv', async (req, reply) => {
   );
 });
 
+// Tous les relevés (capture à 36 h, import, actualisations) : la feuille « Évolution » du classeur n'en garde
+// que les plus récents ; ce fichier les contient tous. Une valeur absente reste « Donnée indisponible ».
+app.get('/api/exports/releves.csv', async (req, reply) => {
+  if (!exiger(req, reply, 'lecteur')) return;
+  const periode = validerPeriodeExport(req.query as Record<string, unknown>);
+  if (!periode.ok) return reply.code(400).send({ erreur: periode.erreur });
+  const { du, au, page } = periode.valeur;
+  const { rows } = await db().query(
+    `SELECT pg.nom AS "Page", p.permalink AS "Lien",
+            to_char(p.published_at AT TIME ZONE $4, 'YYYY-MM-DD HH24:MI') AS "Publiée le",
+            to_char(mp.mesure_le AT TIME ZONE $4, 'YYYY-MM-DD HH24:MI') AS "Relevé le",
+            replace(to_char(round(mp.age_heures::numeric / 24, 1), 'FM9990.0'), '.', ',') AS "Âge (jours)",
+            CASE mp.origine WHEN 'capture_36h' THEN 'Capture à 36 h' WHEN 'import' THEN 'Import historique'
+              WHEN 'actualisation' THEN 'Actualisation automatique' WHEN 'manuelle' THEN 'Actualisation manuelle' ELSE mp.origine END AS "Origine du relevé",
+            mp.likes AS "J’aime", mp.comments AS "Commentaires", mp.shares AS "Partages", mp.views AS "Vues", mp.reach AS "Portée",
+            mp.followers_at_capture AS "Abonnés au relevé",
+            replace(to_char(round(mp.engagement_rate * 100, 2), 'FM990.00'), '.', ',') AS "Taux d’engagement (%)"
+       FROM mesures_publication mp
+       JOIN posts p ON p.id = mp.post_id
+       JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+      WHERE ($1::date IS NULL OR p.published_at >= ($1::date)::timestamp AT TIME ZONE $4)
+        AND ($2::date IS NULL OR p.published_at < (($2::date) + 1)::timestamp AT TIME ZONE $4)
+        AND ($3::text IS NULL OR pg.code = $3)
+      ORDER BY p.published_at ASC, mp.mesure_le ASC`,
+    [du, au, page, FUSEAU],
+  );
+  const nomFichier = `releves_${du ?? 'tout'}_${au ?? 'tout'}${page ? `_${page}` : ''}.csv`;
+  reply.header('Content-Type', 'text/csv; charset=utf-8');
+  reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);
+  const manquant = 'Donnée indisponible';
+  return versCsv(COLONNES_RELEVES, rows.map((r) => {
+    const l: Record<string, unknown> = { ...r };
+    for (const c of ['J’aime', 'Commentaires', 'Partages', 'Vues', 'Portée', 'Abonnés au relevé', 'Taux d’engagement (%)', 'Âge (jours)']) l[c] = r[c] ?? manquant;
+    return l;
+  }));
+});
+
+/** Publications au plus dans un classeur : au-delà, le calcul dépasserait la mémoire prévue (mesure du 2 janvier 2027 :
+ *  4 654 publications tiennent dans 128 Mo). */
+const MAX_PUBLICATIONS_EXCEL = 5_000;
+
 /** Classeurs gardés quelques minutes : un seul calcul à la fois (mémoire limitée), demandes identiques partagées. */
 const cacheExcel = creerCacheExport<Buffer>(5 * 60_000);
 
 /**
  * Classeur Excel complet : tableau de bord, publications, classement, semaines, mois, jours et heures,
  * abonnés, alertes et notes. Mêmes chiffres que l'écran : tout vient de export-donnees.ts.
- * Par défaut : du 1er novembre 2026 à aujourd'hui (heure de Madagascar).
+ * Par défaut : les 60 derniers jours (au plus tôt le 1er novembre 2026), heure de Madagascar.
  */
 app.get('/api/exports/pilotage.xlsx', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
   const demande = validerPeriodeExport(req.query as Record<string, unknown>);
   if (!demande.ok) return reply.code(400).send({ erreur: demande.erreur });
+  // Sans date de début : les 60 derniers jours (au plus tôt le 1er novembre 2026). Le fichier garde ainsi une taille
+  // stable alors que les 7 pages publient environ 70 fois par jour ; une autre période se choisit dans Publications.
+  const aujourdHuiMg = aujourdhuiMadagascar();
+  const il60Jours = new Date(Date.parse(`${aujourdHuiMg}T00:00:00Z`) - 59 * 86_400_000).toISOString().slice(0, 10);
   const periode = {
-    du: demande.valeur.du ?? DATE_DEBUT_EXPORT,
-    au: demande.valeur.au ?? aujourdhuiMadagascar(),
+    du: demande.valeur.du ?? (il60Jours > DATE_DEBUT_EXPORT ? il60Jours : DATE_DEBUT_EXPORT),
+    au: demande.valeur.au ?? aujourdHuiMg,
     page: demande.valeur.page,
   };
+  const nombre = Number((await db().query(
+    `SELECT count(*)::int AS n FROM posts p JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
+      WHERE p.published_at >= ($1::date)::timestamp AT TIME ZONE $4 AND p.published_at < (($2::date) + 1)::timestamp AT TIME ZONE $4
+        AND ($3::text IS NULL OR pg.code = $3)`,
+    [periode.du, periode.au, periode.page ?? null, FUSEAU],
+  )).rows[0]?.n ?? 0);
+  if (nombre > MAX_PUBLICATIONS_EXCEL) {
+    return reply.code(413).send({
+      erreur: `${nombre.toLocaleString('fr-FR')} publications sur cette période : c’est trop pour un seul classeur sur le serveur gratuit (${MAX_PUBLICATIONS_EXCEL.toLocaleString('fr-FR')} au plus). Choisissez une page ou une période plus courte, ou téléchargez le CSV des publications.`,
+    });
+  }
   const cle = `${periode.du}|${periode.au}|${periode.page ?? ''}`;
-  const classeur = await cacheExcel.obtenir(cle, async () =>
-    construireClasseurPilotage({ ...(await chargerDonneesExport(periode)), ...(await donneesCapExport(periode.page ?? undefined)) }),
-  );
+  let classeur: Buffer;
+  try {
+    // Calculé dans un fil à part, avec sa propre limite de mémoire : un export trop gros ne fait plus redémarrer le serveur.
+    classeur = await cacheExcel.obtenir(cle, () => construireClasseurDansUnFil({ du: periode.du, au: periode.au, page: periode.page ?? null }));
+  } catch (e) {
+    req.log.warn({ err: e instanceof Error ? e.message : String(e) }, 'export Excel impossible');
+    return reply.code(503).send({
+      erreur: e instanceof ExportTropLourd
+        ? 'Le classeur est trop lourd pour le serveur gratuit. Exportez une seule page ou une période plus courte.'
+        : 'Le classeur n’a pas pu être préparé. Réessayez dans une minute.',
+    });
+  }
   const nomFichier = `pilotage-reseaux_${periode.page ?? 'toutes-les-pages'}_${periode.du}_au_${periode.au}.xlsx`;
   reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   reply.header('Content-Disposition', `attachment; filename="${nomFichier}"`);

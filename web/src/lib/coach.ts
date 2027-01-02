@@ -34,6 +34,8 @@ export type ContexteCoach = {
   formats?: string[];
   /** Formats à moins de 20 % du meilleur (écart trop faible pour les départager) : ils comptent tous comme le meilleur. */
   formatsEnTete?: string[];
+  /** Reels prévus au Programme de la semaine : une vidéo fait alors partie du plan, même si sa médiane est plus basse. */
+  reelsAuProgramme?: number;
 };
 
 export type Brouillon = {
@@ -74,11 +76,12 @@ export type DonneesPlan = {
   programme?: ResumeProgramme | null;
 };
 
-export type ResumeProgramme = { total: number; reels: number; albums: number; photos: number; heures: number[]; abonnesSemaine: number | null };
+export type ResumeProgramme = { total: number; reels: number; albums: number; photos: number; heures: number[]; heuresSeDetachent?: boolean | null; abonnesSemaine: number | null };
 
-// Appels à l’action reconnus (français et anglais simples). C’est une heuristique : elle peut manquer des cas.
+// Appels à l’action reconnus (français, malgache, anglais simples). « comment » seul (= how) n’en est pas un.
+// C’est une heuristique : elle peut manquer des cas.
 const APPELS =
-  /(commentez|commentaire|partagez|partager|dites|écrivez|ecrivez|cliquez|inscrivez|mentionnez|tagguez|donnez votre avis|participez|suivez|abonnez|réagissez|envoyez|comment|share|follow)/i;
+  /(commentez|commentaire|partagez|partager|dites|écrivez|ecrivez|cliquez|inscrivez|mentionnez|tagguez|identifiez|donnez votre avis|participez|suivez|abonnez|réagissez|envoyez|zarao|ataovy\s+partage|lazao|manorata|hevitrao|valio|araho|tsindrio|mariho|aza\s+adino|share|follow)/i;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 const MOTS_CLES = /#[\p{L}\p{N}_]+/gu;
 
@@ -159,8 +162,11 @@ export function evaluerBrouillon(brouillon: Brouillon, contexte: ContexteCoach =
       id: 'format',
       libelle: 'Format',
       points: 15,
-      obtenu: (contexte.formatsEnTete ?? formats.slice(0, 1)).includes(brouillon.format) ? 15 : 8,
-      conseil: (contexte.formatsEnTete ?? []).length > 1
+      obtenu: (contexte.formatsEnTete ?? formats.slice(0, 1)).includes(brouillon.format)
+        || ((contexte.reelsAuProgramme ?? 0) > 0 && /vid[ée]o|reel/i.test(brouillon.format)) ? 15 : 8,
+      conseil: (contexte.reelsAuProgramme ?? 0) > 0 && /vid[ée]o|reel/i.test(brouillon.format)
+        ? `Vidéo : ${contexte.reelsAuProgramme} Reels sont prévus au Programme de cette semaine (pour toucher des non-abonnés).`
+        : (contexte.formatsEnTete ?? []).length > 1
         ? `Les formats qui fonctionnent le mieux sur cette page, à moins de 20 % d’écart : ${(contexte.formatsEnTete ?? []).map((f) => `« ${f} »`).join(', ')}.`
         : `Le format qui fonctionne le mieux sur cette page est « ${formats[0] ?? ''} ».`,
     });
@@ -282,7 +288,9 @@ export function planDeLaSemaine(d: DonneesPlan): EntreePlan[] {
     plan.push({
       id: 'creneaux',
       titre: `Publier vers ${d.programme.heures.map((h) => `${h} h`).join(', ')}`,
-      detail: 'Les heures du Programme de la semaine : les tranches de 3 h qui font le plus de réactions et de commentaires sur cette page (90 jours, au moins 8 publications mesurées chacune).',
+      detail: d.programme.heuresSeDetachent === false
+        ? 'Les heures du Programme de la semaine : aucune tranche de 3 h ne fait 20 % de réactions de plus qu’une autre (90 jours) ; ce sont les heures où la page publie le plus. Gardez-les régulières.'
+        : 'Les heures du Programme de la semaine : les tranches de 3 h qui font le plus de réactions et de commentaires sur cette page (90 jours, au moins 8 publications mesurées chacune).',
       etat: 'a_faire',
     });
   } else if (d.meilleursCreneaux.length === 0) {

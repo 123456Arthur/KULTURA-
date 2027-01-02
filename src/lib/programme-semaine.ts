@@ -1,9 +1,9 @@
 // Programme de la semaine d'une page : du lundi au dimanche, l'heure, le format et le sujet à refaire,
 // calculés sur les résultats de la page elle-même. Chaque créneau dit pourquoi (chiffre et source).
 // Fonctions pures, sans base de données : testées unitairement. Rien d'inventé : sans donnée, « À compléter ».
-import { ajouterJours } from './analyse';
+import { ajouterJours } from './jours';
 
-/** Tranches de 3 h (0, 3, …, 21) ; heureType : l'heure la plus fréquente des publications de la tranche. */
+/** Tranches de 3 h (0, 3, …, 21) ; heureType : l'heure médiane des publications de la tranche. */
 export type StatTranche = { debut: number; n: number; mediane: number | null; heureType?: number | null };
 export type StatFormat = { format: string; n: number; mediane: number | null };
 export type PublicationForte = {
@@ -31,6 +31,8 @@ export type EntreeProgramme = {
   surLeCap: boolean;
   actualite: boolean;
   tresAmbitieux: boolean;
+  /** Vidéos publiées par semaine en moyenne ces 4 dernières semaines (le Programme n'en demande jamais moins). */
+  videosParSemaine?: number;
   actuel: number | null;
   /** Abonnés à gagner cette semaine au rythme régulier qui mène à la cible (rythme.ts) : même chiffre partout. */
   objectifSemaine: number | null;
@@ -46,9 +48,9 @@ export type EntreeProgramme = {
   fortes: PublicationForte[];
 };
 
-/** Version du calcul du programme : à augmenter quand les règles ou les textes changent, pour que la semaine
- *  en cours soit recalculée une fois avec la nouvelle version. */
-export const VERSION_PROGRAMME = 4;
+/** Version du calcul du programme : à augmenter quand les règles ou les textes changent. Une semaine déjà fixée
+ *  garde ses jours passés et aujourd'hui ; ses jours à venir prennent la nouvelle version (voir chargerProgramme). */
+export const VERSION_PROGRAMME = 5;
 
 const JOURS_NOMS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 /** Ordre de répartition dans la semaine (0 = lundi) : les publications se répartissent, sans se serrer. */
@@ -76,9 +78,12 @@ export function publicationsAPrevoir(e: Pick<EntreeProgramme, 'surLeCap' | 'actu
 }
 
 /** Reels de la semaine : un test de 2 (3 pour un objectif très ambitieux et au moins 14 publications), faisable seul.
- *  Le même chiffre pour le Programme et pour le levier « Reels » du Cap. */
-export function reelsDeLaSemaine(total: number, tresAmbitieux: boolean): number {
-  return Math.max(0, Math.min(total, tresAmbitieux && total >= 14 ? 3 : 2));
+ *  Une page qui publie déjà plus de vidéos garde son volume de vidéos (au plus la moitié de la semaine) : le
+ *  Programme ne lui demande jamais moins de Reels qu'elle n'en fait. Le même chiffre pour le Programme et le Cap. */
+export function reelsDeLaSemaine(total: number, tresAmbitieux: boolean, videosParSemaine = 0): number {
+  const test = Math.min(total, tresAmbitieux && total >= 14 ? 3 : 2);
+  const deja = Math.min(Math.round(videosParSemaine), Math.floor(total / 2));
+  return Math.max(0, test, deja);
 }
 
 /** Sujet lié à une date ou à une fête (météo du jour, Noël, « 29 Novambra »…) : il ne se refait pas une autre semaine. */
@@ -100,7 +105,7 @@ function cleSujet(texte: string): string {
 
 /** Répartition des formats de la semaine. Les Reels restent en test (2 ou 3), faisables par une seule personne. */
 export function melangeFormats(e: EntreeProgramme, total: number) {
-  const reels = reelsDeLaSemaine(total, e.tresAmbitieux);
+  const reels = reelsDeLaSemaine(total, e.tresAmbitieux, e.videosParSemaine ?? 0);
   const album = e.formats.find((f) => /carrousel|album/i.test(f.format));
   const photo = e.formats.find((f) => f.format === 'photo');
   const albumsGagnent = album && photo && album.n >= N_MIN_FORMAT && photo.n >= N_MIN_FORMAT
@@ -110,11 +115,21 @@ export function melangeFormats(e: EntreeProgramme, total: number) {
   return { reels, albums, photos: Math.max(0, total - reels - albums), albumsGagnent: Boolean(albumsGagnent), album, photo };
 }
 
-/** Tranches horaires classées par médiane, avec assez de publications pour comparer. */
+/** Tranches horaires classées par médiane, avec assez de publications pour comparer. Comme pour les formats, une
+ *  tranche ne passe devant une autre qu'avec 20 % d'écart : les tranches à moins de 20 % de la meilleure sont à
+ *  égalité, et entre elles la plus utilisée (la mieux mesurée) passe d'abord. */
 export function meilleuresTranches(tranches: StatTranche[]): StatTranche[] {
-  return tranches
-    .filter((t) => t.n >= N_MIN_TRANCHE && t.mediane !== null)
-    .sort((a, b) => (b.mediane ?? 0) - (a.mediane ?? 0) || b.n - a.n);
+  const fiables = tranches.filter((t) => t.n >= N_MIN_TRANCHE && t.mediane !== null);
+  const meilleure = Math.max(0, ...fiables.map((t) => t.mediane ?? 0));
+  const enTete = (t: StatTranche) => (t.mediane ?? 0) * 1.2 >= meilleure;
+  return fiables.sort((a, b) => Number(enTete(b)) - Number(enTete(a))
+    || (enTete(a) ? b.n - a.n : (b.mediane ?? 0) - (a.mediane ?? 0)) || b.n - a.n);
+}
+
+/** Une heure se détache quand la meilleure tranche fait au moins 20 % de plus que la suivante. */
+export function heuresSeDetachent(tranches: StatTranche[]): boolean {
+  const t = meilleuresTranches(tranches);
+  return t.length >= 2 && (t[0]?.mediane ?? 0) >= 1.2 * (t[1]?.mediane ?? 0);
 }
 
 export function construireProgramme(e: EntreeProgramme) {
@@ -229,7 +244,10 @@ export function construireProgramme(e: EntreeProgramme) {
 
   const raisonFormat = (format: FormatProgramme): string => {
     if (format === 'reel' || format === 'collaboration') {
-      return `Test Reels : ${mix.reels} par semaine pendant 4 semaines, puis comparez les abonnés gagnés (Socialinsider 2026 : les Reels ont 4 à 6 fois plus de vues ; ${compareVideo}).`;
+      const deja = Math.round(e.videosParSemaine ?? 0);
+      return deja >= mix.reels
+        ? `Reels : ${mix.reels} par semaine, votre volume de vidéos actuel (${deja} par semaine ces 4 dernières semaines) ; gardez-le et soignez la première seconde (Socialinsider 2026 : les Reels ont 4 à 6 fois plus de vues ; ${compareVideo}).`
+        : `Test Reels : ${mix.reels} par semaine pendant 4 semaines, puis comparez les abonnés gagnés (Socialinsider 2026 : les Reels ont 4 à 6 fois plus de vues ; ${compareVideo}).`;
     }
     if (format === 'album') {
       return mix.albumsGagnent && mix.album && mix.photo
@@ -285,8 +303,12 @@ export function construireProgramme(e: EntreeProgramme) {
   } else {
     reperes.push(`Volume : ${total} publications, comme ces 4 dernières semaines.`);
   }
+  if (tranches.length >= 2 && !heuresSeDetachent(e.tranches)) {
+    reperes.push('Heures : aucune tranche ne fait 20 % de réactions de plus qu’une autre sur 90 jours. Les heures retenues sont celles où la page publie le plus, pour garder des rendez-vous réguliers ; le moment compte moins que le sujet.');
+  }
   if (e.collaborationsRecues && e.collaborationsRecues.length > 0) {
-    reperes.push(`Collaborations : ${e.collaborationsRecues.join(', ')} vous proposent chacune un Reel co-publié cette semaine ; acceptez l’invitation sur Facebook pour qu’il paraisse aussi sur votre page.`);
+    const n = e.collaborationsRecues.length;
+    reperes.push(`Collaborations : ${e.collaborationsRecues.join(', ')} vous ${n > 1 ? 'proposent chacune' : 'propose'} un Reel co-publié cette semaine ; acceptez l’invitation sur Facebook pour qu’il paraisse aussi sur votre page (${n} ${n > 1 ? 'publications' : 'publication'} en plus des ${total} prévues).`);
   }
   if (e.partenaire) reperes.push(`Collaboration : un Reel co-publié avec ${e.partenaire} pour toucher son public, sans remettre le même fichier en ligne (Meta rétrograde les doublons).`);
   reperes.push('Partages : c’est le signal que Meta regarde le plus ; préférez les contenus utiles à envoyer à quelqu’un (Meta, Transparency Center, 2026).');
@@ -299,6 +321,8 @@ export function construireProgramme(e: EntreeProgramme) {
     albums: creneaux.filter((c) => c.format === 'album').length,
     photos: creneaux.filter((c) => c.format === 'photo').length,
     abonnesSemaine: e.objectifSemaine,
+    /** Vrai si la meilleure tranche fait au moins 20 % de plus que la suivante ; sinon les heures sont les plus utilisées. */
+    heuresSeDetachent: heuresSeDetachent(e.tranches),
     /** Heures du programme, de la meilleure tranche à la moins bonne (celles que le Coach et les agents reprennent). */
     heures: tranches.slice(0, Math.max(0, ...parJour)).map((t) => heureDe.get(t) as number),
     creneaux,

@@ -2,6 +2,7 @@
 // Fonctions pures (sans base de données) : testées unitairement. Aucune valeur manquante n'est remplacée par 0.
 
 import { MS_JOUR, ajouterJours, joursEntre, type PointAbonnes } from './jours';
+import { estSujetDate } from './programme-semaine';
 import { JOURS_PAR_MOIS, MOTS_VERDICT, estEnRetard, gainMensuelObserve, gainMensuelRequis, lundiDe, objectifDeLaSemaine, partDuRythme, verdictObjectif } from './rythme';
 
 export { ajouterJours, joursEntre, type PointAbonnes };
@@ -64,7 +65,8 @@ export function decimalFr(n: number, decimales = 1): string {
   return n.toFixed(decimales).replace('.', ',');
 }
 
-export const MOTS_APPEL = /(comment|partag|dites|écrivez|ecrivez|cliquez|inscrivez|tagg|donnez|votre avis|participez)/i;
+/** Appel à l'action, en français et en malgache. « comment » seul (= how) n'en est pas un : seulement commenter, commentaire. */
+export const MOTS_APPEL = /(commente|commentaire|partag|dites|écrivez|ecrivez|cliquez|inscrivez|tagg|identifiez|donnez|votre avis|participez|abonnez|suivez|zarao|ataovy\s+partage|lazao|manorata|hevitrao|valio|araho|tsindrio|mariho|aza\s+adino)/i;
 
 /**
  * Gains d'abonnés par jour calendaire, à partir des relevés (le premier jour n'a pas de gain).
@@ -235,8 +237,12 @@ export function analyserPage(params: {
     .sort((a, b) => b.jour.localeCompare(a.jour))
     .slice(0, 3)
     .map((g) => {
+      // Le relevé d'abonnés du jour est le dernier de la journée : une publication de la veille au soir
+      // a pu faire le gain. On regarde donc la veille et le jour même.
+      const veille = ajouterJours(g.jour, -1);
       const ce = pubs.filter((p) => p.jour === g.jour).map((p) => ({ p, s: scoreEngagement(p) }));
-      const meilleure = ce.filter((x) => x.s !== null).sort((a, b) => (b.s ?? 0) - (a.s ?? 0))[0];
+      const candidats = pubs.filter((p) => p.jour === g.jour || p.jour === veille).map((p) => ({ p, s: scoreEngagement(p) }));
+      const meilleure = candidats.filter((x) => x.s !== null).sort((a, b) => (b.s ?? 0) - (a.s ?? 0))[0];
       return { jour: g.jour, gain: g.gain, meilleure: meilleure ? { publication: meilleure.p, score: meilleure.s } : null, publicationsCeJour: ce.length };
     });
 
@@ -246,13 +252,22 @@ export function analyserPage(params: {
     .slice(0, 10)
     .map(({ p, s }, i) => {
       const raisons: string[] = [];
-      const f = p.format ? parFormat.get(p.format) : undefined;
-      const moyFormat = f ? moyenne(f.s) : null;
-      if (p.format && moyFormat !== null && scoreMedian !== null && moyFormat >= scoreMedian * 1.2) {
-        raisons.push(`Format « ${p.format} » : ${moyFormat.toFixed(0)} en moyenne contre une médiane de ${scoreMedian.toFixed(0)} pour la page`);
+      // Format et tranche horaire comparés comme au Programme : médianes des AUTRES publications (celle-ci exclue,
+      // sinon elle se justifierait elle-même), au moins 8 publications, 20 % d'écart avec la page.
+      const autres = scores.filter((x) => x.p !== p);
+      const medianeAutres = mediane(autres.map((x) => x.s));
+      const memeFormat = p.format ? autres.filter((x) => x.p.format === p.format).map((x) => x.s) : [];
+      const medFormat = memeFormat.length >= 8 ? mediane(memeFormat) : null;
+      if (p.format && medFormat !== null && medianeAutres !== null && medianeAutres > 0 && medFormat >= 1.2 * medianeAutres) {
+        raisons.push(`Format « ${p.format} » : médiane ${decimalFr(medFormat)} sur ${memeFormat.length} autres publications de ce format, contre ${decimalFr(medianeAutres)} pour la page`);
       }
-      const creneau = meilleursCreneaux.findIndex((c) => c.jour === JOURS[p.jourSemaine] && c.heure === p.heure);
-      if (creneau >= 0) raisons.push(`Publiée un ${JOURS[p.jourSemaine]} à ${p.heure} h, parmi les meilleurs créneaux de la page`);
+      const debut = Math.floor(p.heure / 3) * 3;
+      const memeTranche = autres.filter((x) => Math.floor(x.p.heure / 3) * 3 === debut).map((x) => x.s);
+      const medTranche = memeTranche.length >= 8 ? mediane(memeTranche) : null;
+      if (medTranche !== null && medianeAutres !== null && medianeAutres > 0 && medTranche >= 1.2 * medianeAutres) {
+        raisons.push(`Publiée entre ${debut} h et ${debut + 3} h : médiane ${decimalFr(medTranche)} sur ${memeTranche.length} autres publications de cette tranche, contre ${decimalFr(medianeAutres)} pour la page`);
+      }
+      if (estSujetDate(p.texte)) raisons.push('Sujet lié à une date ou à l’actualité : il ne se refait pas tel quel ; gardez le format, le ton et l’heure');
       if (p.texte.includes('?')) raisons.push('Pose une question au public');
       if (MOTS_APPEL.test(p.texte)) raisons.push('Contient un appel à l’action (commenter, partager, écrire…)');
       if (p.texte.length >= 300) raisons.push(`Texte développé (${p.texte.length} caractères)`);
@@ -279,6 +294,7 @@ export function analyserPage(params: {
       avecPhoto: pubs.filter((p) => p.aPhoto).length,
       partagesConnus: pubs.filter((p) => p.partages !== null).length,
       impressionsConnues: pubs.filter((p) => p.impressions !== null).length,
+      vuesConnues: pubs.filter((p) => p.vues !== null).length,
       videos: pubs.filter((p) => p.format === 'vidéo').length,
       videosAvecVues: pubs.filter((p) => p.format === 'vidéo' && p.vues !== null).length,
     },
@@ -322,9 +338,13 @@ function construireConseils(c: {
       detail:
         (ratio ? `Soit environ ${ratio.toFixed(0)} fois le rythme habituel. ` : '') +
         (meilleure
-          ? `Publication la plus engageante ce jour-là : ${meilleure.publication.format ?? 'format à compléter'} à ${meilleure.publication.heure} h (${meilleure.score ?? '—'} réactions et commentaires). Corrélation à vérifier, pas une preuve.`
+          ? `Publication la plus engageante ${meilleure.publication.jour === p.jour ? 'ce jour-là' : 'la veille'} : ${meilleure.publication.format ?? 'format à compléter'} à ${meilleure.publication.heure} h (${nombreFr(meilleure.score ?? 0)} réactions et commentaires)${meilleure.publication.texte.trim() ? `, « ${meilleure.publication.texte.trim().split('\n')[0]?.slice(0, 70)} »` : ''}. Corrélation à vérifier, pas une preuve.`
           : 'Aucune publication ce jour-là : la cause est à chercher ailleurs (partage externe, mention, campagne).'),
-      action: meilleure ? `Reproduire le format « ${meilleure.publication.format ?? '—'} » et le créneau de cette publication.` : undefined,
+      action: meilleure
+        ? estSujetDate(meilleure.publication.texte)
+          ? 'Sujet lié à l’actualité ou à une date : il ne se refait pas. Gardez le format, le ton et l’heure pour le prochain sujet de ce genre.'
+          : `Reproduire le format « ${meilleure.publication.format ?? 'À compléter'} » et l’heure de cette publication, sur un sujet proche.`
+        : undefined,
     });
   }
 

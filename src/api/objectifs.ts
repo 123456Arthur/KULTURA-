@@ -11,7 +11,7 @@ import {
 import { premiereLigne } from '../lib/atelier';
 import { VERSION_PROGRAMME, construireProgramme, lundiAProgrammer } from '../lib/programme-semaine';
 import { ajouterJours } from '../lib/analyse';
-import { fixerProgramme, lireProgrammeFixe } from '../lib/programme-fixe';
+import { fixerProgramme, lireProgrammeFixe, mettreAJourProgramme } from '../lib/programme-fixe';
 import { objectifDeLaSemaine } from '../lib/rythme';
 import { creerCacheExport } from '../lib/export-cache';
 import { lundiDe } from '../lib/debrief';
@@ -96,12 +96,21 @@ export async function chargerContexte() {
 }
 
 const cacheVerdicts = creerCacheExport<Map<string, string>>(5 * 60_000);
+const cacheRythmes = creerCacheExport<Map<string, number | null>>(5 * 60_000);
 
 /** Verdict de l'objectif de chaque page (code → verdict), gardé 5 minutes : le statut affiché par la liste des pages et la fiche. */
 export async function verdictsDesPages(): Promise<Map<string, string>> {
   return cacheVerdicts.obtenir('verdicts', async () => {
     const { plans } = await chargerPlans();
     return new Map(plans.map((p) => [p.code, p.objectif.verdict as string]));
+  });
+}
+
+/** Part du rythme requis tenue ces 30 derniers jours, par page (même cache que les verdicts) : sert à la note sur 100. */
+export async function rythmesDesPages(): Promise<Map<string, number | null>> {
+  return cacheRythmes.obtenir('rythmes', async () => {
+    const { plans } = await chargerPlans();
+    return new Map(plans.map((p) => [p.code, p.objectif.rythmeTenu ?? null]));
   });
 }
 
@@ -149,10 +158,8 @@ export async function chargerProgramme(
   // Une semaine commencée se fixe à son premier calcul : le plan copié le lundi reste vrai jusqu'au dimanche.
   // Une semaine à venir reste un aperçu, recalculé à chaque fois, jusqu'à son lundi.
   const commencee = lundi <= aujourdHui;
-  if (commencee) {
-    const fixe = await lireProgrammeFixe<ReturnType<typeof construireProgramme>>(page.id, lundi, VERSION_PROGRAMME);
-    if (fixe) return { ...entete, fixe: true, calculeLe: fixe.calculeLe, programme: fixe.contenu };
-  }
+  const fixe = commencee ? await lireProgrammeFixe<ReturnType<typeof construireProgramme>>(page.id, lundi, VERSION_PROGRAMME) : null;
+  if (fixe && fixe.version >= VERSION_PROGRAMME) return { ...entete, fixe: true, calculeLe: fixe.calculeLe, programme: fixe.contenu };
 
   const { rows: tranches } = await db().query<{ debut: number; n: number; mediane: number | null; heure_type: number | null }>(
     `SELECT (EXTRACT(HOUR FROM p.published_at AT TIME ZONE $2)::int / 3 * 3) AS debut, count(*)::int AS n,
@@ -190,6 +197,7 @@ export async function chargerProgramme(
     surLeCap: ['en_avance', 'dans_le_rythme', 'atteint'].includes(plan.objectif.verdict),
     actualite: plan.actualite,
     tresAmbitieux: plan.objectif.ambition === 'tres_ambitieux',
+    videosParSemaine: plan.publication.nbVideo / 4,
     actuel: plan.objectif.actuel,
     // Objectif de la semaine : depuis les abonnés du dimanche qui la précède, le même que le Coach, le Débrief et les alertes.
     objectifSemaine: objectifDeLaSemaine(series.get(page.id) ?? [], plan.objectif.cible, plan.objectif.dateCible, lundi),
@@ -210,6 +218,27 @@ export async function chargerProgramme(
     }),
   });
   if (!commencee) return { ...entete, fixe: false, calculeLe: new Date().toISOString(), programme };
+  if (fixe) {
+    // Fixé par une version plus ancienne du calcul : les jours passés et aujourd'hui restent tels quels ; les jours à
+    // venir prennent les nouvelles règles. L'objectif de la semaine ne change pas.
+    const creneaux = [
+      ...fixe.contenu.creneaux.filter((c) => c.jour <= aujourdHui),
+      ...programme.creneaux.filter((c) => c.jour > aujourdHui),
+    ];
+    const compte = (f: (c: (typeof creneaux)[number]) => boolean) => creneaux.filter(f).length;
+    const fusion = {
+      ...programme,
+      abonnesSemaine: fixe.contenu.abonnesSemaine,
+      creneaux,
+      total: creneaux.length,
+      reels: compte((c) => c.format === 'reel' || c.format === 'collaboration'),
+      albums: compte((c) => c.format === 'album'),
+      photos: compte((c) => c.format === 'photo'),
+    };
+    const maj = await mettreAJourProgramme(page.id, lundi, fusion, VERSION_PROGRAMME);
+    const retenu = maj ?? (await lireProgrammeFixe<ReturnType<typeof construireProgramme>>(page.id, lundi, VERSION_PROGRAMME)) ?? { contenu: fusion, calculeLe: new Date().toISOString() };
+    return { ...entete, fixe: true, calculeLe: retenu.calculeLe, programme: retenu.contenu };
+  }
   const enregistre = await fixerProgramme(page.id, lundi, programme, VERSION_PROGRAMME);
   return { ...entete, fixe: true, calculeLe: enregistre.calculeLe, programme: enregistre.contenu };
 }
@@ -217,7 +246,9 @@ export async function chargerProgramme(
 /** Résumé du programme de la semaine en cours : ses heures (les plus utilisées), son mélange de formats et son objectif.
  *  Le Coach et les agents s'appuient dessus, pour ne jamais conseiller d'autres heures ou d'autres formats que le Programme. */
 export async function resumeProgrammeSemaine(code: string) {
-  const r = await chargerProgramme(code, undefined, 'courante');
+  // La même semaine que l'écran Programme : celle en cours, sauf le dimanche (la suivante).
+  const aujourdHui = new Intl.DateTimeFormat('en-CA', { timeZone: 'Indian/Antananarivo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const r = await chargerProgramme(code, undefined, semaineAffichee(aujourdHui));
   if (!r) return null;
   const p = r.programme;
   // Toutes les heures du programme (de la meilleure tranche à la moins bonne), dans l'ordre de la journée.
@@ -225,7 +256,14 @@ export async function resumeProgrammeSemaine(code: string) {
   for (const c of p.creneaux) if (c.heure !== null && c.horaire === 'fixe') compte.set(c.heure, (compte.get(c.heure) ?? 0) + 1);
   const classees = Array.isArray((p as { heures?: number[] }).heures) ? (p as { heures: number[] }).heures : [...compte.keys()];
   const heures = [...new Set(classees)].sort((a, b) => a - b);
-  return { lundi: p.lundi, total: p.total, reels: p.reels, albums: p.albums, photos: p.photos, heures, abonnesSemaine: p.abonnesSemaine };
+  // La preuve de chaque heure : la phrase « Entre X h et Y h : médiane… sur N publications (90 jours). » du programme.
+  const preuves = heures.map((h) => {
+    const c = p.creneaux.find((x) => x.heure === h && x.horaire === 'fixe');
+    const phrase = c ? c.pourquoi.split('(90 jours).')[0] : '';
+    return { heure: h, preuve: phrase ? `${phrase.trim()} (90 jours).` : null };
+  });
+  const seDetachent = (p as { heuresSeDetachent?: boolean }).heuresSeDetachent ?? null;
+  return { lundi: p.lundi, total: p.total, reels: p.reels, albums: p.albums, photos: p.photos, heures, preuves, heuresSeDetachent: seDetachent, abonnesSemaine: p.abonnesSemaine };
 }
 
 /** Fixe le programme de la semaine en cours de chaque page (appelé à chaque passe de collecte : le lundi,
