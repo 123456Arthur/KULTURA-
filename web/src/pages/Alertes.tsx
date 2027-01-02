@@ -11,6 +11,7 @@ type Alerte = {
   statut: string;
   created_at: string;
   page_code: string | null;
+  page_nom?: string | null;
   /** Ce qu’il faut faire, selon le type d’alerte (calculé par le serveur). */
   solution: string;
 };
@@ -104,7 +105,7 @@ export default function Alertes({ role }: { role: string }) {
                       <strong>{LIBELLES[a.type] ?? a.type}</strong>
                       <span className={`badge ${gravite}`}>{LIBELLE_GRAVITE[gravite]}</span>
                       {a.statut === 'vue' && <span className="tag">Vue</span>}
-                      {a.page_code && <span className="tag">{a.page_code}</span>}
+                      {(a.page_nom ?? a.page_code) && <span className="tag">{a.page_nom ?? a.page_code}</span>}
                     </div>
                     <p className="discret" style={{ color: 'var(--texte-2)' }}>{a.message}</p>
                     {a.solution && (

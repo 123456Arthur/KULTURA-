@@ -18,7 +18,7 @@
 
 .prog-manques { margin: 0; padding: 12px 18px 12px 34px; border-radius: 12px; background: #fbf0d9; color: var(--jaune-fonce); font-size: 0.88rem; }
 
-.prog-semaine { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.prog-semaine { display: grid; grid-template-columns: var(--prog-colonnes, repeat(7, minmax(0, 1fr))); gap: 12px; align-items: start; }
 .prog-jour h3 {
   font-family: inherit; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--texte-2);
   margin: 0 0 10px; padding-bottom: 8px; border-bottom: 2px solid var(--c1, var(--bleu)); font-weight: 750;
@@ -34,14 +34,30 @@
 .prog-creneau-tete { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
 .prog-heure { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .prog-format { font-size: 0.7rem; font-weight: 750; padding: 3px 8px; border-radius: 999px; background: #eef1ee; color: var(--texte-2); }
-.f-reel .prog-format { background: #f8e3dc; color: var(--rouge-fonce); }
-.f-collaboration .prog-format { background: #fbf0d9; color: var(--jaune-fonce); }
-.f-album .prog-format { background: #e3f1e9; color: var(--vert); }
+/* Le format se lit dans son nom : vert, or et terracotta restent réservés aux résultats (tenu, à moitié, manqué). */
+.f-reel .prog-format, .f-collaboration .prog-format { background: var(--encre); color: #fff; }
+.f-album .prog-format { background: transparent; color: var(--texte); box-shadow: inset 0 0 0 1px var(--bordure-forte); }
 .prog-sujet { font-size: 0.88rem; line-height: 1.45; color: var(--texte); overflow-wrap: anywhere; }
 .prog-inspiration { font-size: 0.76rem; color: var(--discret); line-height: 1.4; }
 .prog-creneau details summary { cursor: pointer; font-size: 0.76rem; color: var(--bleu); font-weight: 650; }
 .prog-creneau details summary:focus-visible { outline: 2px solid var(--jaune); outline-offset: 2px; border-radius: 4px; }
 .prog-creneau details p { font-size: 0.76rem; color: var(--texte-2); line-height: 1.45; margin-top: 6px; }
+
+.prog-semaines { margin-top: -6px; }
+.prog-fixe { font-size: 0.8rem; color: var(--discret); margin-top: 2px; }
+.prog-jour.passe h3 { color: var(--discret); border-bottom-color: var(--filet); }
+.prog-jour-passe summary {
+  cursor: pointer; font-size: 0.78rem; font-weight: 650; color: var(--discret); padding: 8px 10px;
+  border: 1px dashed var(--bordure-forte); border-radius: 10px; list-style-position: inside;
+}
+.prog-jour-passe summary:focus-visible { outline: 2px solid var(--jaune); outline-offset: 2px; }
+.prog-jour-passe[open] summary { margin-bottom: 10px; }
+.prog-jour-passe ol { opacity: 0.62; }
+.prog-jour.aujourdhui h3 { color: var(--texte); border-bottom-color: var(--encre); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.prog-jour-badge {
+  font-size: 0.6rem; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; background: var(--encre); color: #fff; white-space: nowrap;
+}
+.prog-jour.aujourdhui .prog-creneau { border-color: #d5dbd4; box-shadow: 0 14px 28px -22px rgba(19, 26, 23, 0.55); }
 
 .prog-reperes h3 { font-family: inherit; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--discret); margin: 0 0 10px; }
 .prog-reperes ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--texte-2); font-size: 0.9rem; line-height: 1.5; }

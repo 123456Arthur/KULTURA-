@@ -62,6 +62,15 @@ describe('alertes : objectif en retard', () => {
     expect(objectifEnRetardActif(objectif, HISTORIQUE_MIN_JOURS)).toBe(true);
   });
 
+  it('n’alerte pas une page au rythme « à accélérer » (entre la moitié et 90 % du rythme requis)', () => {
+    // 4 900 abonnés à gagner en un an : ~400 par mois requis ; +10 par jour (~304 par mois) = 76 % du rythme requis.
+    const serieMoyenne = Array.from({ length: 31 }, (_, i) => ({ jour: ajouterJours('2026-11-23', i), abonnes: 1100 + 10 * i }));
+    const objectif = calculerObjectif({ serie: serieMoyenne, cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-24' });
+    expect(objectif.verdict).toBe('a_accelerer');
+    expect(objectif.enRetard).toBe(true); // affiché « Rythme à accélérer » sur les écrans
+    expect(objectifEnRetardActif(objectif, 31)).toBe(false); // mais pas d'alerte « Objectif en retard »
+  });
+
   it('ne signale rien sans date cible', () => {
     const objectif = calculerObjectif({ serie, cible: 6300, dateCible: null, aujourdHui: '2026-12-24' });
     expect(objectifEnRetardActif(objectif, 20)).toBe(false);

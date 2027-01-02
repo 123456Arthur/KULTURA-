@@ -13,6 +13,7 @@ import { actualiserPublications } from './actualisation';
 import { vidangerPhotos, vidangerReprises } from './drainage';
 import { completerHistoriqueAbonnes } from './historique-abonnes';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
+import { fixerProgrammesDeLaSemaine } from '../api/objectifs';
 
 const SIX_HEURES_MS = 6 * 60 * 60 * 1000;
 /**
@@ -90,6 +91,8 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
   // L’agent d’idées propose les idées des publications percées, puis les alertes sont mises à jour.
   await essayer('idees-auto', () => genererIdeesAutomatiques(new Date()));
   await essayer('alertes', () => synchroniserAlertes(new Date()));
+  // Le programme de la semaine est fixé dès la première passe du lundi, avec les derniers chiffres.
+  const programmes = await essayer('programmes', () => fixerProgrammesDeLaSemaine());
   console.log(
     JSON.stringify({
       etape: 'passe',
@@ -100,6 +103,7 @@ export async function passeDeCollecte(): Promise<ResultatPasse> {
       actualisation: actualisation ?? null,
       captures: captures ?? 0,
       reprises: reprises ?? null,
+      programmes: programmes ?? null,
     }),
   );
 

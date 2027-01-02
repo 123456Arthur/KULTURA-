@@ -1,7 +1,10 @@
 // Analyse experte d'une page : objectif, rythme, percées, formats, créneaux, publications les plus fortes.
 // Fonctions pures (sans base de données) : testées unitairement. Aucune valeur manquante n'est remplacée par 0.
 
-export type PointAbonnes = { jour: string; abonnes: number };
+import { MS_JOUR, ajouterJours, joursEntre, type PointAbonnes } from './jours';
+import { JOURS_PAR_MOIS, MOTS_VERDICT, estEnRetard, gainMensuelObserve, gainMensuelRequis, lundiDe, objectifDeLaSemaine, partDuRythme, verdictObjectif } from './rythme';
+
+export { ajouterJours, joursEntre, type PointAbonnes };
 
 export type Publication = {
   id: string;
@@ -29,16 +32,9 @@ export type Insight = {
 };
 
 export const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-const MS_JOUR = 86_400_000;
 /** Un gain d'abonnés d'au moins ce nombre en un jour est une percée, même si la page est petite. */
 export const SEUIL_PERCEE_MIN = 50;
 
-export function joursEntre(a: string, b: string): number {
-  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / MS_JOUR);
-}
-export function ajouterJours(jour: string, n: number): string {
-  return new Date(Date.parse(`${jour}T00:00:00Z`) + n * MS_JOUR).toISOString().slice(0, 10);
-}
 function mediane(v: number[]): number | null {
   if (v.length === 0) return null;
   const s = [...v].sort((x, y) => x - y);
@@ -130,21 +126,47 @@ export function calculerObjectif(params: {
   const dateAtteinteObservee = dateAtteinte(rythmeObserve);
   const dateAtteinteHorsPic = dateAtteinte(rythmeHorsPic);
 
-  let enRetard: boolean | null = null;
-  if (cible !== null && restant !== null && restant > 0 && params.dateCible && rythmeHorsPic !== null) {
-    enRetard = rythmeHorsPic <= 0 || (dateAtteinteHorsPic !== null && dateAtteinteHorsPic > params.dateCible);
-  } else if (restant === 0) {
-    enRetard = false;
-  }
+  // Verdict : la définition unique du rythme (rythme.ts), la même que Cap 2027, le tableau de bord et le Débrief.
+  // Le rythme hors pics reste une information (le rythme régulier), il ne décide plus du verdict.
+  const requisParMois = gainMensuelRequis(actuel, cible, joursRestants);
+  const observeParMois = gainMensuelObserve(params.serie).gain;
+  const verdict = verdictObjectif({ actuel, cible, joursRestants, requis: requisParMois, observe: observeParMois });
+  const rythmeTenu = partDuRythme(requisParMois, observeParMois);
+  const enRetard = estEnRetard(verdict);
+  const dateAtteinteRythme = restant !== null && restant > 0 && observeParMois !== null && observeParMois > 0
+    ? ajouterJours(params.aujourdHui, Math.ceil((restant / observeParMois) * JOURS_PAR_MOIS)) : null;
 
   return {
     actuel, cible, dateCible: params.dateCible, aujourdHui: params.aujourdHui, restant, progression,
     joursRestants, rythmeRequis, rythmeObserve, rythmeHorsPic, seuilPercee: seuil,
     dateAtteinteObservee, dateAtteinteHorsPic, enRetard,
+    requisParMois, observeParMois, rythmeTenu, verdict, dateAtteinteRythme,
+    // Abonnés à l'échéance au rythme des 30 derniers jours, en ligne droite (la même projection que Cap 2027).
+    projection: actuel !== null && observeParMois !== null && joursRestants !== null && joursRestants > 0
+      ? Math.round(actuel + (observeParMois * joursRestants) / JOURS_PAR_MOIS) : null,
+    objectifSemaine: objectifDeLaSemaine(params.serie, cible, params.dateCible, lundiDe(params.aujourdHui)),
   };
 }
 
 export type Objectif = ReturnType<typeof calculerObjectif>;
+
+const signeFr = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${nombreFr(Math.round(Math.abs(v)))}`;
+
+/** Où mène le rythme des 30 derniers jours : la date d'atteinte, ou ce qu'il manquera à l'échéance. */
+export function phraseProjection(o: Pick<Objectif, 'projection' | 'cible' | 'dateAtteinteRythme' | 'restant'>): string {
+  if (o.restant === 0) return '';
+  if (o.projection === null || o.cible === null) return '';
+  if (o.projection < o.cible) return `À ce rythme : ${nombreFr(o.projection)} abonnés à l’échéance, ${nombreFr(o.cible - o.projection)} de moins que la cible.`;
+  return o.dateAtteinteRythme ? `À ce rythme, la cible est atteinte vers le ${dateFr(o.dateAtteinteRythme)}.` : '';
+}
+
+/** La phrase du rythme, identique partout : abonnés gagnés par mois ces 30 derniers jours, abonnés requis par mois, part tenue. */
+export function phraseRythme(o: Pick<Objectif, 'observeParMois' | 'requisParMois' | 'rythmeTenu'>): string {
+  if (o.requisParMois === null) return 'Rythme requis : À compléter (cible, échéance ou abonnés manquants, ou échéance passée).';
+  if (o.observeParMois === null) return `Rythme requis : ${signeFr(o.requisParMois)} abonnés par mois. Rythme des 30 derniers jours : À compléter (au moins 14 jours de relevés).`;
+  const tenu = o.rythmeTenu !== null ? ` (${Math.round(o.rythmeTenu * 100)} % du rythme requis)` : '';
+  return `Rythme des 30 derniers jours : ${signeFr(o.observeParMois)} abonnés par mois, contre ${signeFr(o.requisParMois)} requis${tenu}.`;
+}
 
 export function analyserPage(params: {
   serie: PointAbonnes[];
@@ -175,7 +197,8 @@ export function analyserPage(params: {
       format, publications: g.s.length, scoreMoyen: moyenne(g.s), scoreMedian: mediane(g.s),
       partagesMoyen: moyenne(g.partages), impressionsMoyen: moyenne(g.impressions),
     }))
-    .sort((a, b) => (b.scoreMoyen ?? 0) - (a.scoreMoyen ?? 0));
+    // Classés par médiane, comme le Programme : une moyenne se laisse tirer par une seule publication virale.
+    .sort((a, b) => (b.scoreMedian ?? -1) - (a.scoreMedian ?? -1) || b.publications - a.publications);
 
   // Créneaux : jour de la semaine × heure locale.
   const cases = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => [] as number[]));
@@ -264,7 +287,7 @@ export function analyserPage(params: {
 
 function construireConseils(c: {
   objectif: Objectif;
-  formats: { format: string; publications: number; scoreMoyen: number | null }[];
+  formats: { format: string; publications: number; scoreMoyen: number | null; scoreMedian: number | null }[];
   meilleursCreneaux: { jour: string; heure: number; scoreMoyen: number | null }[];
   percees: { jour: string; gain: number; meilleure: { publication: Publication; score: number | null } | null; publicationsCeJour: number }[];
   reference: number | null; // médiane des publications : plus robuste qu’une moyenne
@@ -278,20 +301,15 @@ function construireConseils(c: {
     out.push({ niveau: 'info', titre: 'Objectif à compléter', detail: 'La cible d’abonnés ou la date de fin n’est pas renseignée.', action: 'Renseigner l’objectif dans les réglages de la page.' });
   } else if (o.restant === 0) {
     out.push({ niveau: 'succes', titre: 'Objectif atteint', detail: `${nombreFr(o.actuel ?? 0)} abonnés, cible ${nombreFr(o.cible ?? 0)}.` });
-  } else if (o.enRetard) {
-    const requis = o.rythmeRequis !== null ? `${decimalFr(o.rythmeRequis)} abonnés par jour` : '—';
-    const observe = o.rythmeHorsPic !== null ? `${decimalFr(o.rythmeHorsPic)} abonnés par jour` : 'non mesurable';
+  } else if (o.verdict !== 'a_completer' && o.restant !== null) {
+    // Le même verdict et les mêmes mots que Cap 2027 : en retard, à accélérer, dans le rythme, en avance.
+    const hebdo = o.objectifSemaine;
+    const niveau: Insight['niveau'] = o.verdict === 'en_retard' ? 'alerte' : o.verdict === 'a_accelerer' ? 'attention' : 'succes';
     out.push({
-      niveau: 'alerte',
-      titre: 'Objectif en retard au rythme actuel',
-      detail: `Il manque ${nombreFr(o.restant ?? 0)} abonnés pour ${o.dateCible ? dateFr(o.dateCible) : '—'}. Rythme hors pics : ${observe}. Rythme nécessaire : ${requis}.`,
-      action: o.rythmeRequis !== null ? `Viser environ ${nombreFr(Math.round(o.rythmeRequis * 7))} nouveaux abonnés par semaine.` : undefined,
-    });
-  } else if (o.restant !== null) {
-    out.push({
-      niveau: 'succes',
-      titre: 'Objectif atteignable au rythme actuel',
-      detail: `Il reste ${nombreFr(o.restant ?? 0)} abonnés. Au rythme hors pics, la cible est atteinte vers ${o.dateAtteinteHorsPic ? dateFr(o.dateAtteinteHorsPic) : '—'}.`,
+      niveau,
+      titre: MOTS_VERDICT[o.verdict] + (o.verdict === 'dans_le_rythme' && o.rythmeTenu !== null && o.rythmeTenu < 1 ? ', de justesse' : ''),
+      detail: `Il reste ${nombreFr(o.restant)} abonnés pour ${o.dateCible ? dateFr(o.dateCible) : 'À compléter'}. ${phraseRythme(o)} ${phraseProjection(o)}`.trim(),
+      action: hebdo !== null && niveau !== 'succes' ? `Viser +${nombreFr(hebdo)} abonnés cette semaine.` : undefined,
     });
   }
 
@@ -310,22 +328,23 @@ function construireConseils(c: {
     });
   }
 
-  const avecScore = c.formats.filter((f) => f.publications >= 5 && f.scoreMoyen !== null);
+  // Formats comparés comme au Programme : médianes, au moins 8 publications mesurées, écart net d'au moins 20 %.
+  const avecScore = c.formats.filter((f) => f.publications >= 8 && f.scoreMedian !== null);
   const meilleurFormat = avecScore[0];
-  if (meilleurFormat && c.reference && (meilleurFormat.scoreMoyen ?? 0) >= 1.3 * c.reference) {
+  if (meilleurFormat && c.reference && (meilleurFormat.scoreMedian ?? 0) >= 1.2 * c.reference) {
     out.push({
       niveau: 'succes',
       titre: `Le format « ${meilleurFormat.format} » rapporte le plus`,
-      detail: `${decimalFr(meilleurFormat.scoreMoyen ?? 0)} réactions et commentaires en moyenne, contre une médiane de ${decimalFr(c.reference)} pour la page (${meilleurFormat.publications} publications).`,
-      action: `Augmenter la part de « ${meilleurFormat.format} » dans le planning.`,
+      detail: `Médiane ${decimalFr(meilleurFormat.scoreMedian ?? 0)} réactions et commentaires, contre ${decimalFr(c.reference)} pour l’ensemble de la page (${meilleurFormat.publications} publications).`,
+      action: 'Le Programme de la semaine lui donne plus de place quand l’écart tient sur 90 jours.',
     });
   }
   const plusFaible = [...avecScore].reverse()[0];
-  if (plusFaible && c.reference && avecScore.length > 1 && (plusFaible.scoreMoyen ?? 0) <= 0.6 * c.reference) {
+  if (plusFaible && c.reference && avecScore.length > 1 && (plusFaible.scoreMedian ?? 0) <= 0.6 * c.reference) {
     out.push({
       niveau: 'attention',
       titre: `Le format « ${plusFaible.format} » sous-performe`,
-      detail: `${decimalFr(plusFaible.scoreMoyen ?? 0)} en moyenne, contre une médiane de ${decimalFr(c.reference)} pour la page.`,
+      detail: `Médiane ${decimalFr(plusFaible.scoreMedian ?? 0)}, contre ${decimalFr(c.reference)} pour l’ensemble de la page (${plusFaible.publications} publications).`,
       action: 'Garder ce format seulement si un objectif précis le justifie (information, témoignage).',
     });
   }
@@ -334,9 +353,9 @@ function construireConseils(c: {
     const liste = c.meilleursCreneaux.map((x) => `${x.jour} ${x.heure} h`).join(', ');
     out.push({
       niveau: 'info',
-      titre: 'Créneaux les plus efficaces',
-      detail: `Meilleurs créneaux (au moins 3 publications chacun) : ${liste}.`,
-      action: 'Programmer en priorité les publications importantes sur ces créneaux.',
+      titre: 'Détail par jour et par heure',
+      detail: `Cases jour et heure les plus fortes, en moyenne (au moins 3 publications chacune) : ${liste}. Petits échantillons : à titre d’information.`,
+      action: 'Les heures à suivre sont celles du Programme de la semaine (tranches de 3 h, au moins 8 publications mesurées).',
     });
   }
 

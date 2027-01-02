@@ -1287,11 +1287,11 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
   // ------------------------------------------------------------ Cap 2027
   if (wsCap) {
     const datesPaliers = cap.find((c) => c.paliers.length > 0)?.paliers.map((p) => p.jour) ?? [];
-    const titres = ['Page', 'Abonnés', 'Cible', 'Requis / mois', 'Réel / mois', 'Rythme tenu', 'État', 'Projection à l’échéance', ...datesPaliers.map((j) => `Palier ${formatIso(j)}`)];
+    const titres = ['Page', 'Abonnés', 'Cible', 'Requis / mois (abonnés)', 'Réel / mois (abonnés)', 'Rythme tenu', 'État', 'Projection à l’échéance', ...datesPaliers.map((j) => `Palier ${formatIso(j)}`)];
     largeurs(wsCap, [30, 13, 13, 14, 14, 14, 17, 17, ...datesPaliers.map(() => 15)]);
     miseEnPage(wsCap);
     titreFeuille(wsCap, titres.length, 'Cap 2027 : le rythme à tenir',
-      `Situation au ${libelleDate(genereLe)}. Rythme tenu = croissance réelle (30 derniers jours) ÷ croissance requise pour la cible à l’échéance.`);
+      `Situation au ${libelleDate(genereLe)}. Rythme tenu = abonnés gagnés par mois ces 30 derniers jours ÷ abonnés à gagner chaque mois (le même nombre chaque mois) pour la cible à l’échéance.`);
     entetes(wsCap, 5, titres);
     const ratio = (c: (typeof cap)[number]) => (c.requis && c.observe !== null ? c.observe / c.requis : null);
     const tries = [...cap].sort((a, b) => (ratio(b) ?? -Infinity) - (ratio(a) ?? -Infinity));
@@ -1304,8 +1304,8 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
       ecrire(wsCap, r, 1, c.nom, { fond, gras: true, couleur: COULEUR.vertFonce });
       ecrire(wsCap, r, 2, c.actuel ?? INDISPONIBLE, { fond, format: '#,##0', horizontal: 'right' });
       ecrire(wsCap, r, 3, c.cible ?? A_COMPLETER, { fond, format: '#,##0', horizontal: 'right' });
-      ecrire(wsCap, r, 4, c.requis ?? A_COMPLETER, { fond, format: '0.0%', horizontal: 'right' });
-      ecrire(wsCap, r, 5, c.observe ?? A_COMPLETER, { fond, format: '0.0%', horizontal: 'right' });
+      ecrire(wsCap, r, 4, c.requis === null ? A_COMPLETER : Math.round(c.requis), { fond, format: '+#,##0;−#,##0;0', horizontal: 'right' });
+      ecrire(wsCap, r, 5, c.observe === null ? A_COMPLETER : Math.round(c.observe), { fond, format: '+#,##0;−#,##0;0', horizontal: 'right' });
       ecrire(wsCap, r, 6, c.verdict === 'atteint' ? 'Atteint' : tenu ?? A_COMPLETER, {
         fond, format: '0%', horizontal: 'right', gras: true, couleur: etat?.texte,
       });
@@ -1401,7 +1401,7 @@ export async function construireClasseurPilotage(donnees: DonneesExport): Promis
     ['À compléter', 'Information absente de la base (format, texte, sujet). Elle se complète dans l’application.'],
     ['Taux d’engagement', '(J’aime + commentaires + partages) ÷ abonnés de la page au moment du relevé. La portée reste affichée à titre indicatif : elle n’est pas la base du taux. Sans nombre d’abonnés : « Donnée indisponible ».'],
     ['Progression vers l’objectif', 'Abonnés actuels ÷ cible × 100. Les pages se comparent sur leur progression et sur leur taux d’engagement, jamais sur les seuls chiffres bruts.'],
-    ['Statut de l’objectif (Cap 2027)', 'Croissance mensuelle réelle des abonnés (30 derniers jours, 14 jours de relevés au minimum) ÷ croissance mensuelle composée requise pour atteindre la cible à l’échéance. 110 % ou plus : En avance ; 90 % ou plus : Dans le rythme ; 50 % ou plus : À accélérer ; en dessous : En retard. Situation au jour de l’export.'],
+    ['Statut de l’objectif (Cap 2027)', 'Abonnés nets gagnés par mois ces 30 derniers jours (14 jours de relevés au minimum) ÷ abonnés à gagner chaque mois, le même nombre chaque mois, pour atteindre la cible à l’échéance. 110 % ou plus : En avance ; 90 % ou plus : Dans le rythme ; 50 % ou plus : À accélérer ; en dessous : En retard ; échéance passée sans cible atteinte : En retard. Situation au jour de l’export.'],
     ['Leviers et programme', 'Tirés des données de chaque page (cadence, rafales, formats, heures, contenus repris) et de repères publics : Meta (Transparency Center 2026, annonces de juillet 2025 et mars 2026 sur le contenu original), Buffer (2026), Socialinsider (2026), Rival IQ (2026). Chaque ligne cite son chiffre et sa source.'],
     ['Score /100', 'Progression vers l’objectif (30 points), engagement moyen relatif à la meilleure page (25 points) et portée moyenne relative (20 points), ramenés sur 100. Une composante sans donnée n’est pas comptée comme zéro : le score est marqué « partiel » dans la cellule.'],
     ['Indice vs moyenne', 'Taux de la publication ÷ taux moyen de la période. 2,00× veut dire deux fois la moyenne.'],

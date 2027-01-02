@@ -39,10 +39,21 @@ describe('Objectif et rythme', () => {
     expect(o.rythmeHorsPic).toBeCloseTo((30 - 0) / 30 + 0, 1); // 30 jours de +1, le pic est exclu
   });
 
-  it('signale un objectif en retard quand le rythme de fond ne suffit pas', () => {
-    const s = serie([1480, 1490, 1500, 1510]);
-    const o = calculerObjectif({ serie: s, cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-17' });
+  it('signale un objectif en retard quand le rythme des 30 derniers jours ne suffit pas (même verdict que Cap 2027)', () => {
+    const valeurs = [1480];
+    // +2 par jour : environ +4 % par mois, quand il en faut environ +12 % pour passer de 1 520 à 6 300 fin 2027.
+    for (let i = 1; i <= 20; i++) valeurs.push(valeurs[i - 1]! + 2);
+    const o = calculerObjectif({ serie: serie(valeurs), cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-17' });
+    expect(o.verdict).toBe('en_retard');
     expect(o.enRetard).toBe(true);
+    expect(o.rythmeTenu).not.toBeNull();
+    expect(o.objectifSemaine).toBeGreaterThan(0);
+  });
+
+  it('ne juge pas le rythme avec moins de 14 jours de relevés', () => {
+    const o = calculerObjectif({ serie: serie([1480, 1490, 1500, 1510]), cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-17' });
+    expect(o.verdict).toBe('a_completer');
+    expect(o.enRetard).toBeNull();
   });
 
   it('considère l’objectif tenu quand le rythme suffit', () => {
@@ -68,16 +79,16 @@ describe('Engagement', () => {
 });
 
 describe('Analyse complète', () => {
-  it('classe les formats, signale le meilleur et garde « À compléter » hors classement', () => {
+  it('classe les formats par médiane (8 publications au moins), signale le meilleur et garde « À compléter » hors classement', () => {
     const pubs: Publication[] = [];
-    for (let i = 0; i < 6; i++) pubs.push(pub({ id: `v${i}`, format: 'vidéo', reactions: 40, commentaires: 5, jour: ajouterJours('2026-12-01', i) }));
-    for (let i = 0; i < 6; i++) pubs.push(pub({ id: `p${i}`, format: 'photo', reactions: 4, commentaires: 0, jour: ajouterJours('2026-12-01', i) }));
+    for (let i = 0; i < 8; i++) pubs.push(pub({ id: `v${i}`, format: 'vidéo', reactions: 40, commentaires: 5, jour: ajouterJours('2026-12-01', i) }));
+    for (let i = 0; i < 8; i++) pubs.push(pub({ id: `p${i}`, format: 'photo', reactions: 4, commentaires: 0, jour: ajouterJours('2026-12-01', i) }));
     pubs.push(pub({ id: 'z', format: null, reactions: 3, commentaires: 0 }));
     const r = analyserPage({ serie: serie([1480, 1490]), cible: 6300, dateCible: '2027-12-31', aujourdHui: '2026-12-17', publications: pubs });
     expect(r.formats.map((f) => f.format)).toEqual(['vidéo', 'photo']);
     expect(r.insights.some((i) => i.titre.includes('« vidéo » rapporte le plus'))).toBe(true);
     expect(r.top[0]?.publication.format).toBe('vidéo');
-    expect(r.qualite.videos).toBe(6);
+    expect(r.qualite.videos).toBe(8);
     expect(r.qualite.videosAvecVues).toBe(0);
   });
 

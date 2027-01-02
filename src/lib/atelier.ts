@@ -252,7 +252,8 @@ export function phrasesQuiFontReagir(publications: PublicationAtelier[]): Phrase
     const phrase = phraseDeReaction(p.texte);
     if (phrase === null || p.reactions === null || p.commentaires === null) continue;
     const total = p.reactions + p.commentaires;
-    if (total < MIN_INTERACTIONS_POUR_PART) continue;
+    // Une phrase « qui fait commenter » doit avoir eu des commentaires : sans commentaire, elle n'a rien prouvé.
+    if (total < MIN_INTERACTIONS_POUR_PART || p.commentaires < 1) continue;
     retenues.push({
       id: p.id,
       publieeAt: p.publieeAt,

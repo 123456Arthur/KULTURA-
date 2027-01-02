@@ -7,6 +7,7 @@ import { calculerTableauGlobal } from '../lib/tableau-global';
 import { solutionAlerte } from '../lib/alertes';
 import { construireRapport } from '../lib/rapport';
 import { analyserImageIA } from '../lib/analyse-ia';
+import { resumeProgrammeSemaine } from './objectifs';
 
 const FUSEAU = 'Indian/Antananarivo';
 const MAX_CAPTURE_OCTETS = 3 * 1024 * 1024;
@@ -84,7 +85,9 @@ export function enregistrerExpert(app: FastifyInstance, exiger: Exiger): void {
     const { jours } = req.query as { jours?: string };
     const expert = await chargerExpertPage(code, jours);
     if (!expert) return reply.code(404).send({ erreur: 'Page introuvable' });
-    return expert;
+    // Le programme de la semaine : le Coach et les agents reprennent ses heures et ses formats.
+    const programme = await resumeProgrammeSemaine(code).catch(() => null);
+    return { ...expert, programme };
   });
 
   // Rapport automatique d’une page. Lecture : tout lecteur. Les chiffres viennent des mêmes calculs que le tableau de bord.

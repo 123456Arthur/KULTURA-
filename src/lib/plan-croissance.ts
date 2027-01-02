@@ -11,12 +11,14 @@
 //  - Socialinsider 2026 : les Reels obtiennent 4 à 6 fois plus de vues ; les albums, le plus de partages
 //    sous 10 000 abonnés ; les liens, l'engagement le plus faible (0,05 %).
 //  - Meta teste depuis décembre 2025 une limite de 2 publications avec lien par mois pour certaines pages.
-import { joursEntre, ajouterJours, type PointAbonnes } from './analyse';
+import { joursEntre, ajouterJours, type PointAbonnes } from './jours';
+import { JOURS_MIN_RYTHME, JOURS_PAR_MOIS, gainMensuelObserve, gainMensuelRequis, partDuRythme, verdictObjectif, verdictRythme, type Verdict } from './rythme';
+import { publicationsAPrevoir, reelsDeLaSemaine } from './programme-semaine';
+import { dateFr } from './analyse';
 
-const JOURS_PAR_MOIS = 30.4375;
+export { JOURS_MIN_RYTHME, gainMensuelObserve, gainMensuelRequis, verdictRythme, type Verdict };
+
 const FENETRE_JOURS = 28;
-/** Moins de 14 jours de relevés : le rythme observé n'est pas fiable. */
-export const JOURS_MIN_RYTHME = 14;
 
 /** Pages d'actualité : elles peuvent publier plus souvent, si chaque publication apporte une information nouvelle. */
 export const PAGES_ACTUALITES = new Set(['tsidika', 'tatitra']);
@@ -29,7 +31,6 @@ export type PublicationPlan = {
   partages: number | null;
 };
 
-export type Verdict = 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer';
 export type Ambition = 'realiste' | 'ambitieux' | 'tres_ambitieux' | 'atteint' | 'a_completer';
 export type NiveauLevier = 'alerte' | 'attention' | 'succes';
 
@@ -46,38 +47,10 @@ export type Plage = { min: number; max: number };
 
 const pct = (v: number, decimales = 1) => `${(v * 100).toLocaleString('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales })} %`;
 const nb = (v: number, decimales = 0) => v.toLocaleString('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
+/** Abonnés avec leur signe : « +359 », « −12 », « 0 ». */
+const sg = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${nb(Math.round(Math.abs(v)))}`;
 
 // ---------- Objectif ----------
-
-/** Croissance mensuelle composée qui mène de « actuel » à « cible » en « mois » mois. 0 si l'objectif est atteint. */
-export function croissanceMensuelleRequise(actuel: number | null, cible: number | null, mois: number | null): number | null {
-  if (actuel === null || cible === null || mois === null || actuel <= 0) return null;
-  if (actuel >= cible) return 0;
-  if (mois <= 0) return null;
-  return (cible / actuel) ** (1 / mois) - 1;
-}
-
-/** Croissance mensuelle équivalente observée sur les relevés des 30 derniers jours (au moins 14 jours d'écart). */
-export function croissanceMensuelleObservee(serie: PointAbonnes[]): { taux: number | null; jours: number } {
-  const dernier = serie[serie.length - 1];
-  if (!dernier) return { taux: null, jours: 0 };
-  const debutFenetre = ajouterJours(dernier.jour, -30);
-  const premier = serie.find((p) => p.jour >= debutFenetre) ?? null;
-  if (!premier || premier.abonnes <= 0) return { taux: null, jours: 0 };
-  const jours = joursEntre(premier.jour, dernier.jour);
-  if (jours < JOURS_MIN_RYTHME) return { taux: null, jours };
-  return { taux: (dernier.abonnes / premier.abonnes) ** (JOURS_PAR_MOIS / jours) - 1, jours };
-}
-
-export function verdictRythme(requis: number | null, observe: number | null): Verdict {
-  if (requis === 0) return 'atteint';
-  if (requis === null || observe === null) return 'a_completer';
-  const ratio = observe / requis;
-  if (ratio >= 1.1) return 'en_avance';
-  if (ratio >= 0.9) return 'dans_le_rythme';
-  if (ratio >= 0.5) return 'a_accelerer';
-  return 'en_retard';
-}
 
 /** Ambition de l'objectif d'après le multiplicateur encore à parcourir (cible / abonnés actuels). */
 export function ambitionObjectif(actuel: number | null, cible: number | null): { ambition: Ambition; multiplicateur: number | null } {
@@ -100,7 +73,7 @@ export function paliersTrimestriels(actuel: number | null, requis: number | null
       const jour = `${annee}-${fin}`;
       if (jour <= aujourdHui || jour > dateCible) continue;
       const mois = joursEntre(aujourdHui, jour) / JOURS_PAR_MOIS;
-      paliers.push({ jour, abonnes: Math.round(actuel * (1 + requis) ** mois) });
+      paliers.push({ jour, abonnes: Math.round(actuel + requis * mois) });
     }
   }
   return paliers;
@@ -113,20 +86,23 @@ export function calculerObjectifPlan(serie: PointAbonnes[], cible: number | null
   const actuel = dernier ? dernier.abonnes : null;
   const joursRestants = dateCible ? joursEntre(aujourdHui, dateCible) : null;
   const moisRestants = joursRestants !== null ? joursRestants / JOURS_PAR_MOIS : null;
-  const requis = croissanceMensuelleRequise(actuel, cible, moisRestants);
-  const { taux: observe, jours: joursObserves } = croissanceMensuelleObservee(serie);
-  const verdict = verdictRythme(requis, observe);
+  // Rythme régulier (rythme.ts) : abonnés nets par mois, le même chaque mois jusqu'à l'échéance.
+  const requis = gainMensuelRequis(actuel, cible, joursRestants);
+  const { gain: observe, jours: joursObserves } = gainMensuelObserve(serie);
+  const verdict = verdictObjectif({ actuel, cible, joursRestants, requis, observe });
   const { ambition, multiplicateur } = ambitionObjectif(actuel, cible);
+  // Projection au même rythme que les 30 derniers jours, sans l'amplifier : une droite, pas une courbe composée.
   const projection = actuel !== null && observe !== null && moisRestants !== null && moisRestants > 0
-    ? Math.round(actuel * (1 + observe) ** moisRestants) : null;
+    ? Math.round(actuel + observe * moisRestants) : null;
   const moisPourAtteindre = actuel !== null && cible !== null && observe !== null && observe > 0 && cible > actuel
-    ? Math.log(cible / actuel) / Math.log(1 + observe) : null;
+    ? (cible - actuel) / observe : null;
   const dateAtteinte = moisPourAtteindre !== null ? ajouterJours(aujourdHui, Math.ceil(moisPourAtteindre * JOURS_PAR_MOIS)) : null;
-  const gainMensuelRequis = actuel !== null && cible !== null && moisRestants !== null && moisRestants > 0
-    ? Math.max(0, (cible - actuel) / moisRestants) : null;
   return {
     actuel, cible, dateCible, joursRestants, moisRestants, requis, observe, joursObserves, verdict, ambition,
-    multiplicateur, projection, dateAtteinte, gainMensuelRequis,
+    multiplicateur, projection, dateAtteinte,
+    /** Même valeur que « requis » : abonnés nets à gagner par mois (gardé pour les écrans et l'export existants). */
+    gainMensuelRequis: requis,
+    rythmeTenu: partDuRythme(requis, observe),
     progression: actuel !== null && cible !== null && cible > 0 ? Math.min(1, actuel / cible) : null,
     paliers: paliersTrimestriels(actuel, requis, aujourdHui, dateCible),
   };
@@ -236,10 +212,14 @@ export function leviersDeCroissance(args: {
       id: 'rythme',
       niveau: o.verdict === 'en_retard' ? 'alerte' : 'attention',
       titre: o.verdict === 'en_retard' ? 'Rythme très en dessous du cap' : 'Rythme à accélérer',
-      constat: `Il faut ${pct(o.requis ?? 0)} d’abonnés par mois (${nb(o.gainMensuelRequis ?? 0)} nets en moyenne) pour ${nb(o.cible ?? 0)} le ${o.dateCible}. Rythme des ${o.joursObserves} derniers jours : ${pct(o.observe ?? 0)} par mois.`
-        + (o.projection !== null ? ` À ce rythme : ${nb(o.projection)} abonnés à l’échéance.` : ''),
+      constat: o.requis === null
+        ? `L’échéance du ${o.dateCible ? dateFr(o.dateCible) : 'À compléter'} est passée sans atteindre ${nb(o.cible ?? 0)} abonnés : fixez une nouvelle échéance dans les réglages.`
+        : `Il faut ${sg(o.requis)} abonnés nets par mois pour ${nb(o.cible ?? 0)} le ${o.dateCible ? dateFr(o.dateCible) : 'À compléter'}. `
+          + `Les ${o.joursObserves} derniers jours : ${o.observe === null ? 'À compléter' : `${sg(o.observe)} par mois`}`
+          + (o.rythmeTenu !== null ? `, soit ${Math.round(o.rythmeTenu * 100)} % du rythme requis.` : '.')
+          + (o.projection !== null ? ` À ce rythme : ${nb(o.projection)} abonnés à l’échéance.` : ''),
       action: args.pagePourCollaborer
-        ? `Le gain d’abonnés vient des non-abonnés touchés par les recommandations : visez 1 à 2 Reels par mois qui sortent de votre audience, et co-publiez un Reel par semaine avec ${args.pagePourCollaborer} (collaboration Facebook, jamais le même fichier remis en ligne).`
+        ? `Le gain d’abonnés vient des non-abonnés touchés par les recommandations : suivez les Reels du Programme de la semaine, et co-publiez un Reel par semaine avec ${args.pagePourCollaborer} (collaboration Facebook, jamais le même fichier remis en ligne).`
         : 'Le gain d’abonnés vient des non-abonnés touchés par les recommandations : misez sur des Reels originaux et des albums qui se partagent, et proposez des Reels en collaboration aux petites pages du groupe.',
       repere: 'Meta, Transparency Center (2026) : recommandations aux non-abonnés fondées sur le visionnage et les partages.',
     });
@@ -250,8 +230,11 @@ export function leviersDeCroissance(args: {
       titre: o.verdict === 'atteint' ? 'Objectif atteint' : o.verdict === 'en_avance' ? 'En avance sur le cap' : 'Dans le rythme du cap',
       constat: o.verdict === 'atteint'
         ? `${nom} a atteint ${nb(o.cible ?? 0)} abonnés.`
-        : `Rythme observé ${pct(o.observe ?? 0)} par mois, pour ${pct(o.requis ?? 0)} requis.`,
-      action: 'Gardez la même cadence et les mêmes formats ; notez ce qui a changé ces 30 derniers jours pour le refaire.',
+        : `Les ${o.joursObserves} derniers jours : ${sg(o.observe ?? 0)} abonnés par mois, pour ${sg(o.requis ?? 0)} requis`
+          + (o.rythmeTenu !== null ? ` (${Math.round(o.rythmeTenu * 100)} % du rythme).` : '.'),
+      action: o.verdict === 'atteint'
+        ? 'Fixez une nouvelle cible pour garder l’élan.'
+        : 'Notez ce qui a fait monter la page ces 30 derniers jours pour le refaire, et appliquez les autres leviers ci-dessous.',
       repere: 'Calcul sur les relevés d’abonnés de la page.',
     });
   }
@@ -259,16 +242,18 @@ export function leviersDeCroissance(args: {
   // 2. Volume et rafales.
   // Une page qui tient son cap n'est pas poussée à couper d'un coup : on lui propose un essai mesuré.
   const surLeCap = o.verdict === 'en_avance' || o.verdict === 'dans_le_rythme' || o.verdict === 'atteint';
+  // Le même palier que le Programme de la semaine : le Cap, le Programme et le Débrief donnent le même chiffre.
+  const palierVolume = publicationsAPrevoir({ surLeCap, actualite, parSemaineActuel: pub.parSemaine, cadence });
   if (pub.total > 0 && pub.parJourMoyen > plafondJour.orange) {
     leviers.push({
       id: 'volume',
       niveau: !surLeCap && pub.parJourMoyen > plafondJour.rouge ? 'alerte' : 'attention',
       titre: 'Trop de publications par jour',
-      constat: `${nb(pub.parJourMoyen, 1)} publications par jour en moyenne (${pub.total} en 28 jours, jusqu’à ${pub.maxJour} le même jour)`
+      constat: `${nb(pub.parJourMoyen, 1)} en moyenne (${pub.total} publications en 28 jours, jusqu’à ${pub.maxJour} le même jour)`
         + (pub.partEnRafale !== null && pub.partEnRafale > 0 ? `, dont ${pct(pub.partEnRafale, 0)} publiées à plus de 2 dans la même heure.` : '.'),
       action: surLeCap
         ? `La croissance est bonne : ne coupez pas d’un coup. Testez 2 semaines avec ${plafondJour.orange} publications par jour au plus, espacées de 2 heures, puis comparez les abonnés gagnés ici avant de décider.`
-        : `Visez ${cadence.min} à ${cadence.max} publications par semaine, espacées d’au moins 2 heures. Gardez les meilleures ; regroupez les photos d’un même sujet en un album.`,
+        : `Visez ${cadence.min} à ${cadence.max} publications par semaine, par paliers pour ne pas casser la portée : ${palierVolume} cette semaine au Programme, puis moins chaque semaine. Espacez-les d’au moins 2 heures, gardez les meilleures et regroupez les photos d’un même sujet en un album.`,
       repere: 'Buffer 2026 : la portée par publication baisse quand la fréquence monte ; les signaux « Voir moins » pèsent sur toute la page (Meta).',
     });
   } else if (pub.partEnRafale !== null && pub.partEnRafale > 0.2) {
@@ -306,13 +291,14 @@ export function leviersDeCroissance(args: {
   // 4. Vidéos (Reels).
   const cibleVideo = partVideoConseillee(o.ambition);
   if (pub.partVideo !== null && pub.formatsConnus >= 10 && pub.partVideo < cibleVideo.min) {
-    const visees = Math.max(1, Math.round(((cadence.min + cadence.max) / 2) * cibleVideo.min));
+    // Le même nombre de Reels que le Programme de la semaine (un test faisable seul, puis on mesure).
+    const visees = reelsDeLaSemaine(palierVolume, o.ambition === 'tres_ambitieux');
     leviers.push({
       id: 'video',
       niveau: o.ambition === 'tres_ambitieux' && pub.partVideo < 0.15 ? 'alerte' : 'attention',
       titre: 'Pas assez de Reels',
       constat: `${pct(pub.partVideo, 0)} de vidéos (${pub.nbVideo} sur ${pub.formatsConnus} publications en 28 jours), pour un repère de ${pct(cibleVideo.min, 0)} à ${pct(cibleVideo.max, 0)}.`,
-      action: `Visez ${visees} Reels par semaine : 15 à 45 secondes, l’essentiel dans la première seconde, sous-titres incrustés, un appel à suivre précis à la fin (« Suivez ${nom} pour… »).`,
+      action: `Visez ${visees} Reels par semaine, comme au Programme, pendant 4 semaines : 15 à 45 secondes, l’essentiel dans la première seconde, sous-titres incrustés, un appel à suivre précis à la fin (« Suivez ${nom} pour… »). Puis comparez les abonnés gagnés.`,
       repere: 'Socialinsider 2026 : les Reels obtiennent 4 à 6 fois plus de vues ; Meta mesure le visionnage complet et le fait de passer.',
     });
   }
@@ -387,8 +373,8 @@ export function trajectoire(serie: PointAbonnes[], o: ObjectifPlan, aujourdHui: 
     for (let m = 0; m <= mois; m += 1) {
       const jour = m === mois ? o.dateCible : ajouterJours(aujourdHui, Math.round(m * JOURS_PAR_MOIS));
       const t = Math.min(m, o.moisRestants);
-      if (o.requis !== null) requis.push({ jour, abonnes: Math.round(o.actuel * (1 + o.requis) ** t) });
-      if (o.observe !== null) projection.push({ jour, abonnes: Math.round(o.actuel * (1 + o.observe) ** t) });
+      if (o.requis !== null) requis.push({ jour, abonnes: Math.round(o.actuel + o.requis * t) });
+      if (o.observe !== null) projection.push({ jour, abonnes: Math.round(o.actuel + o.observe * t) });
     }
   }
   return { observe, requis, projection };

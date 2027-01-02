@@ -125,7 +125,8 @@ export function nombre(v: number | string | null | undefined): string {
 
 export function pourcentage(v: number | null | undefined, decimales = 1): string {
   if (v === null || v === undefined || Number.isNaN(v)) return INDISPONIBLE;
-  return `${v.toFixed(decimales)} %`;
+  // À la française : 34,7 % (virgule décimale).
+  return `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales }).format(v)} %`;
 }
 
 /** Taux d’engagement en pourcentage, à la française : 0,74 %. */
@@ -136,8 +137,11 @@ export function tauxEng(v: number | string | null | undefined): string {
 }
 
 export const STATUT_LIBELLE: Record<string, string> = {
+  atteint: 'Objectif atteint',
   en_avance: 'En avance',
-  dans_les_temps: 'Dans les temps',
+  dans_le_rythme: 'Dans le rythme',
+  dans_les_temps: 'Dans le rythme',
+  a_accelerer: 'À accélérer',
   en_retard: 'En retard',
   a_completer: A_COMPLETER,
 };

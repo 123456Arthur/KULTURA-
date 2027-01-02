@@ -1,8 +1,9 @@
 // Programme de la semaine : pour la page choisie, du lundi au dimanche, l'heure, le format et le sujet à refaire,
 // calculés sur ses propres résultats. Chaque créneau dit pourquoi. Le programme se copie pour être collé ailleurs.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { A_COMPLETER } from '../api';
+import { A_COMPLETER, TZ } from '../api';
+import { jourSemaineMadagascar } from '../lib/heure';
 import { ChoixPage, useChoixPage } from '../expert/ChoixPage';
 import { Chargement, Entete, Erreur, Vide, palette, useDonnees } from '../ui';
 import './programme.css';
@@ -12,9 +13,14 @@ type Creneau = {
   jour: string; jourNom: string; heure: number | null; horaire: 'fixe' | 'libre' | 'a_completer'; format: Format; sujet: string; pourquoi: string;
   inspiration: { accroche: string; score: number; partages: number | null; lien: string | null } | null;
 };
+type Semaine = 'courante' | 'prochaine';
 type Reponse = {
   page: { code: string; nom: string };
   verdict: string;
+  aujourdHui: string;
+  calculeLe: string;
+  /** true : semaine commencée, programme fixé ; false : aperçu d'une semaine à venir, recalculé jusqu'à son lundi. */
+  fixe: boolean;
   programme: {
     lundi: string; dimanche: string; total: number; reels: number; albums: number; photos: number;
     abonnesSemaine: number | null; creneaux: Creneau[]; reperes: string[]; manques: string[];
@@ -36,7 +42,16 @@ function periode(lundi: string, dimanche: string): string {
   const debut = memeMois ? d(lundi, { day: 'numeric' }) : d(lundi, memeAnnee ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
   return `du ${debut} au ${d(dimanche, { day: 'numeric', month: 'long', year: 'numeric' })}`;
 }
+/** « lundi 4 janvier à 8 h 12 », à l'heure de Madagascar. */
+const fixeLe = (iso: string) => {
+  const d = new Date(iso);
+  const jour = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ });
+  const heure = d.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit', timeZone: TZ }).replace(':', ' h ');
+  return `${jour} à ${heure}`;
+};
 const lienSur = (lien: string | null) => (lien && /^https:\/\//.test(lien) ? lien : null);
+/** Le dimanche à Madagascar, la semaine en cours s'achève : on ouvre la suivante. Les autres jours, celle en cours. */
+const semaineParDefaut = (): Semaine => (jourSemaineMadagascar() === 0 ? 'prochaine' : 'courante');
 
 /** Le programme en texte simple, pour le coller dans un message ou un planning. */
 function enTexte(r: Reponse): string {
@@ -56,11 +71,15 @@ function enTexte(r: Reponse): string {
 
 export default function ProgrammeSemaine() {
   const { pages, liste, code, choisir } = useChoixPage();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const demandee = params.get('page');
   useEffect(() => {
-    const demandee = params.get('page');
     if (demandee) choisir(demandee);
-  }, [params, choisir]);
+  }, [demandee, choisir]);
+  const semaineUrl = params.get('semaine');
+  const semaine: Semaine = semaineUrl === 'courante' || semaineUrl === 'prochaine' ? semaineUrl : semaineParDefaut();
+  const changerSemaine = (s: Semaine) =>
+    setParams((avant) => { const n = new URLSearchParams(avant); n.set('semaine', s); return n; }, { replace: true });
 
   return (
     <div className="prog">
@@ -72,13 +91,19 @@ export default function ProgrammeSemaine() {
       {pages.erreur && <Erreur texte={pages.erreur} />}
       {pages.donnees && liste.length === 0 && <Vide titre="Aucune page configurée">Ajoutez une page dans Réglages.</Vide>}
       {liste.length > 0 && <ChoixPage liste={liste} code={code} onChoisir={choisir} />}
-      {code && <ProgrammePage key={code} code={code} />}
+      {liste.length > 0 && (
+        <div className="segments prog-semaines" role="group" aria-label="Semaine affichée">
+          <button type="button" className="segment" aria-pressed={semaine === 'courante'} onClick={() => changerSemaine('courante')}>Cette semaine</button>
+          <button type="button" className="segment" aria-pressed={semaine === 'prochaine'} onClick={() => changerSemaine('prochaine')}>Semaine prochaine</button>
+        </div>
+      )}
+      {code && <ProgrammePage key={`${code}-${semaine}`} code={code} semaine={semaine} />}
     </div>
   );
 }
 
-function ProgrammePage({ code }: { code: string }) {
-  const { donnees: r, erreur } = useDonnees<Reponse>(`/pages/${encodeURIComponent(code)}/programme`);
+function ProgrammePage({ code, semaine }: { code: string; semaine: Semaine }) {
+  const { donnees: r, erreur } = useDonnees<Reponse>(`/pages/${encodeURIComponent(code)}/programme?semaine=${semaine}`);
   const [copie, setCopie] = useState<'repos' | 'ok' | 'echec'>('repos');
   if (erreur) return <Erreur texte={erreur} />;
   if (!r) return <Chargement n={3} />;
@@ -96,6 +121,11 @@ function ProgrammePage({ code }: { code: string }) {
         <div>
           <h2>{r.page.nom}</h2>
           <p className="discret">Semaine {periode(p.lundi, p.dimanche)}</p>
+          <p className="prog-fixe">
+            {r.fixe
+              ? `Programme fixé le ${fixeLe(r.calculeLe)} : il ne change plus jusqu’au dimanche.`
+              : `Aperçu calculé avec les chiffres d’aujourd’hui : le programme sera fixé le lundi ${jourLong(p.lundi).replace(/^lundi /, '')}, avec les derniers chiffres.`}
+          </p>
         </div>
         <div className="prog-actions">
           <button type="button" onClick={copier}>
@@ -117,12 +147,15 @@ function ProgrammePage({ code }: { code: string }) {
         <ul className="prog-manques">{p.manques.map((m) => <li key={m}>{m}</li>)}</ul>
       )}
 
-      <div className="prog-semaine">
-        {jours.map((jour) => (
-          <div key={jour} className="prog-jour">
-            <h3 title={jourLong(jour)}>{jourTitre(jour)}</h3>
+      {/* Sur grand écran, les jours passés (repliés) prennent moins de place que les jours à venir. */}
+      <div className="prog-semaine" style={{ '--prog-colonnes': jours.map((j) => (j < r.aujourdHui ? 'minmax(0, 0.55fr)' : 'minmax(0, 1.45fr)')).join(' ') } as CSSProperties}>
+        {jours.map((jour) => {
+          const creneaux = p.creneaux.filter((c) => c.jour === jour);
+          const passe = jour < r.aujourdHui;
+          const estAujourdhui = jour === r.aujourdHui;
+          const liste = (
             <ol>
-              {p.creneaux.filter((c) => c.jour === jour).map((c, i) => (
+              {creneaux.map((c, i) => (
                 <li key={`${jour}-${i}`} className={`prog-creneau f-${c.format}`}>
                   <div className="prog-creneau-tete">
                     <span className="prog-heure">{heureTexte(c)}</span>
@@ -145,8 +178,22 @@ function ProgrammePage({ code }: { code: string }) {
                 </li>
               ))}
             </ol>
-          </div>
-        ))}
+          );
+          return (
+            <div key={jour} className={`prog-jour${passe ? ' passe' : ''}${estAujourdhui ? ' aujourdhui' : ''}`}>
+              <h3 title={jourLong(jour)}>
+                {jourTitre(jour)}
+                {estAujourdhui && <span className="prog-jour-badge">Aujourd’hui</span>}
+              </h3>
+              {passe ? (
+                <details className="prog-jour-passe">
+                  <summary>{creneaux.length} créneau{creneaux.length > 1 ? 'x' : ''} passé{creneaux.length > 1 ? 's' : ''}</summary>
+                  {liste}
+                </details>
+              ) : liste}
+            </div>
+          );
+        })}
       </div>
 
       <div className="prog-reperes">

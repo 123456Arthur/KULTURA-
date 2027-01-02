@@ -3,7 +3,8 @@
 // Fonctions pures, sans base de données : testées unitairement. Rien d'inventé : sans donnée, « À compléter ».
 import { ajouterJours } from './analyse';
 
-export type StatTranche = { debut: number; n: number; mediane: number | null }; // tranches de 3 h : 0, 3, …, 21
+/** Tranches de 3 h (0, 3, …, 21) ; heureType : l'heure la plus fréquente des publications de la tranche. */
+export type StatTranche = { debut: number; n: number; mediane: number | null; heureType?: number | null };
 export type StatFormat = { format: string; n: number; mediane: number | null };
 export type PublicationForte = {
   id: string; accroche: string; format: string | null; score: number; partages: number | null; lien: string | null; publieeAt: string;
@@ -23,20 +24,31 @@ export type Creneau = {
 };
 
 export type EntreeProgramme = {
+  /** Lundi de la semaine à programmer ; par défaut, le lundi qui vient (ou aujourd'hui si c'est lundi). */
+  lundi?: string;
   nom: string;
   aujourdHui: string;
   surLeCap: boolean;
   actualite: boolean;
   tresAmbitieux: boolean;
   actuel: number | null;
-  gainMensuelRequis: number | null;
+  /** Abonnés à gagner cette semaine au rythme régulier qui mène à la cible (rythme.ts) : même chiffre partout. */
+  objectifSemaine: number | null;
   parSemaineActuel: number;
   cadence: { min: number; max: number };
   partenaire: string | null;
+  /** Pages qui co-publient un Reel avec celle-ci cette semaine (elle est leur partenaire). */
+  collaborationsRecues?: string[];
+  /** Sujets déjà au programme de la semaine en cours : la semaine suivante en prend d'autres d'abord. */
+  sujetsRecents?: string[];
   tranches: StatTranche[];
   formats: StatFormat[];
   fortes: PublicationForte[];
 };
+
+/** Version du calcul du programme : à augmenter quand les règles ou les textes changent, pour que la semaine
+ *  en cours soit recalculée une fois avec la nouvelle version. */
+export const VERSION_PROGRAMME = 4;
 
 const JOURS_NOMS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 /** Ordre de répartition dans la semaine (0 = lundi) : les publications se répartissent, sans se serrer. */
@@ -63,9 +75,32 @@ export function publicationsAPrevoir(e: Pick<EntreeProgramme, 'surLeCap' | 'actu
   return Math.max(e.cadence.min, actuel);
 }
 
+/** Reels de la semaine : un test de 2 (3 pour un objectif très ambitieux et au moins 14 publications), faisable seul.
+ *  Le même chiffre pour le Programme et pour le levier « Reels » du Cap. */
+export function reelsDeLaSemaine(total: number, tresAmbitieux: boolean): number {
+  return Math.max(0, Math.min(total, tresAmbitieux && total >= 14 ? 3 : 2));
+}
+
+/** Sujet lié à une date ou à une fête (météo du jour, Noël, « 29 Novambra »…) : il ne se refait pas une autre semaine. */
+const REGEX_DATE = new RegExp([
+  String.raw`\b\d{1,2}\s*(?:/|-|\.)\s*\d{1,2}(?:\s*(?:/|-|\.)\s*\d{2,4})?\b`,
+  String.raw`\b\d{1,2}(?:er)?\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|janoary|febroary|martsa|aprily|mey|jona|jolay|aogositra|septambra|oktobra|novambra|desambra)\b`,
+  String.raw`\b(?:noel|krismasy|reveillon|nouvel\s+an|bonne\s+annee|taom\s*-?\s*baovao|tratry\s+ny\s+taona|paques|paska|toetr[ay]?\s*'?\s*(?:ny\s+)?a?n?dro|andro\s+ratsy|rivo-?doza|cyclone|oram-?be|rivotra\s+mahery|fampitandremana\s+miloko|meteo|androany|anio|rahampitso|omaly|ce\s+soir|aujourd\s*'?\s*hui|demain|hier)\b`,
+  String.raw`\b20[2-3]\d\b`,
+].join('|'), 'i');
+/** Texte comparable : lettres stylisées ramenées aux lettres normales, sans accents, apostrophes unifiées. */
+function texteNormalise(texte: string): string {
+  return texte.normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´ʼ]/g, "'").toLowerCase();
+}
+export function estSujetDate(texte: string): boolean { return REGEX_DATE.test(texteNormalise(texte)); }
+/** Clé d'un sujet : ses 28 premiers caractères de lettres et chiffres (deux publications du même sujet ne comptent qu'une fois). */
+function cleSujet(texte: string): string {
+  return texteNormalise(texte).replace(/[^a-z0-9]+/g, '').slice(0, 28);
+}
+
 /** Répartition des formats de la semaine. Les Reels restent en test (2 ou 3), faisables par une seule personne. */
 export function melangeFormats(e: EntreeProgramme, total: number) {
-  const reels = Math.min(total, e.tresAmbitieux && total >= 14 ? 3 : 2);
+  const reels = reelsDeLaSemaine(total, e.tresAmbitieux);
   const album = e.formats.find((f) => /carrousel|album/i.test(f.format));
   const photo = e.formats.find((f) => f.format === 'photo');
   const albumsGagnent = album && photo && album.n >= N_MIN_FORMAT && photo.n >= N_MIN_FORMAT
@@ -83,7 +118,7 @@ export function meilleuresTranches(tranches: StatTranche[]): StatTranche[] {
 }
 
 export function construireProgramme(e: EntreeProgramme) {
-  const lundi = lundiAProgrammer(e.aujourdHui);
+  const lundi = e.lundi ?? lundiAProgrammer(e.aujourdHui);
   const total = publicationsAPrevoir(e);
   const mix = melangeFormats(e, total);
   const tranches = meilleuresTranches(e.tranches);
@@ -98,14 +133,32 @@ export function construireProgramme(e: EntreeProgramme) {
     parJour[j] = (parJour[j] ?? 0) + 1;
   }
 
-  // Créneaux : chaque publication d'un jour prend une tranche différente, la meilleure d'abord (3 h d'écart au moins).
+  // Heure de chaque tranche : l'heure habituelle de la page dans la tranche, sauf si elle tombe à moins de 2 h
+  // de l'heure d'une autre tranche ; alors le milieu de la tranche (les milieux sont à 3 h les uns des autres).
+  const heureDe = new Map<StatTranche, number>();
+  for (const t of tranches) heureDe.set(t, t.heureType ?? t.debut + 1);
+  let conflit = true;
+  while (conflit) {
+    conflit = false;
+    for (const a of tranches) for (const b of tranches) {
+      if (a === b) continue;
+      if (Math.abs((heureDe.get(a) as number) - (heureDe.get(b) as number)) < 2) {
+        if (heureDe.get(a) !== a.debut + 1) { heureDe.set(a, a.debut + 1); conflit = true; }
+        if (heureDe.get(b) !== b.debut + 1) { heureDe.set(b, b.debut + 1); conflit = true; }
+      }
+    }
+  }
+
+  // Créneaux : chaque publication d'un jour prend une tranche différente, la meilleure d'abord (2 h d'écart au moins).
   type Place = { jourIndex: number; rang: number; heure: number | null; tranche: StatTranche | null };
   const places: Place[] = [];
   parJour.forEach((n, jourIndex) => {
     for (let k = 0; k < n; k += 1) {
       // Plus de publications que de tranches fiables : l'heure reste libre, jamais deux fois la même.
       const tranche = k < tranches.length ? (tranches[k] as StatTranche) : null;
-      places.push({ jourIndex, rang: k, heure: tranche ? tranche.debut + 1 : null, tranche });
+      // L'heure où la page publie le plus dans cette tranche (sinon le milieu de la tranche).
+      const heure = tranche ? (heureDe.get(tranche) as number) : null;
+      places.push({ jourIndex, rang: k, heure, tranche });
     }
   });
 
@@ -131,27 +184,59 @@ export function construireProgramme(e: EntreeProgramme) {
     if (premierReel) formatDe.set(premierReel, 'collaboration');
   }
 
-  // Sujets : les publications fortes de la page, tournantes, par format quand c'est possible.
-  const fortes = [...e.fortes].sort((a, b) => b.score - a.score);
+  // Sujets : les publications fortes de la page (hors sujets datés), les meilleures sur les Reels d'abord.
+  // Jamais deux fois le même sujet le même jour ; au plus deux fois par semaine ; sinon « À compléter ».
+  const recents = new Set(e.sujetsRecents ?? []);
+  const vus = new Set<string>();
+  const fortes = [...e.fortes]
+    .filter((f) => !estSujetDate(f.accroche))
+    .sort((a, b) => Number(recents.has(a.id)) - Number(recents.has(b.id)) || b.score - a.score)
+    .filter((f) => { const k = cleSujet(f.accroche); if (!k || vus.has(k)) return false; vus.add(k); return true; });
   const albumsForts = fortes.filter((f) => /carrousel|album/i.test(f.format ?? ''));
   const photosFortes = fortes.filter((f) => f.format === 'photo');
-  const curseurs = { reel: 0, album: 0, photo: 0 };
-  const prendre = (liste: PublicationForte[], cle: 'reel' | 'album' | 'photo'): PublicationForte | null => {
-    const source = liste.length > 0 ? liste : fortes;
-    if (source.length === 0) return null;
-    const f = source[curseurs[cle] % source.length] as PublicationForte;
-    curseurs[cle] += 1;
-    return f;
+  const utilisations = new Map<string, number>();
+  const joursDuSujet = new Map<string, Set<number>>();
+  const prendre = (preferes: PublicationForte[], jourIndex: number): PublicationForte | null => {
+    for (const max of [1, 2]) {
+      for (const liste of [preferes, fortes]) {
+        const f = liste.find((x) => (utilisations.get(x.id) ?? 0) < max && !joursDuSujet.get(x.id)?.has(jourIndex));
+        if (f) {
+          utilisations.set(f.id, (utilisations.get(f.id) ?? 0) + 1);
+          const jours = joursDuSujet.get(f.id) ?? new Set<number>();
+          jours.add(jourIndex);
+          joursDuSujet.set(f.id, jours);
+          return f;
+        }
+      }
+    }
+    return null;
   };
+  const ordreFormat: Record<FormatProgramme, number> = { collaboration: 0, reel: 1, album: 2, photo: 3 };
+  const inspirations = new Map<Place, PublicationForte | null>();
+  for (const p of [...places].sort((a, b) => ordreFormat[formatDe.get(a) as FormatProgramme] - ordreFormat[formatDe.get(b) as FormatProgramme] || a.rang - b.rang || a.jourIndex - b.jourIndex)) {
+    const f = formatDe.get(p) as FormatProgramme;
+    inspirations.set(p, prendre(f === 'album' ? albumsForts : f === 'photo' ? photosFortes : fortes, p.jourIndex));
+  }
+
+  // Vidéos contre photos sur cette page (médianes, 90 jours, au moins 8 de chaque) : calculé, jamais supposé.
+  const video = e.formats.find((f) => /vid[ée]o|reel/i.test(f.format));
+  const photoStat = e.formats.find((f) => f.format === 'photo');
+  const compareVideo = video && photoStat && video.n >= N_MIN_FORMAT && photoStat.n >= N_MIN_FORMAT && video.mediane !== null && photoStat.mediane !== null
+    ? (video.mediane < photoStat.mediane
+      ? `sur cette page, les vidéos font moins de réactions que les photos (médiane ${fmt(video.mediane, 1)} contre ${fmt(photoStat.mediane, 1)}), d’où le test`
+      : `sur cette page, les vidéos font au moins autant de réactions que les photos (médiane ${fmt(video.mediane, 1)} contre ${fmt(photoStat.mediane, 1)})`)
+    : 'pas encore assez de vidéos mesurées sur cette page pour comparer aux photos';
 
   const raisonFormat = (format: FormatProgramme): string => {
     if (format === 'reel' || format === 'collaboration') {
-      return 'Test Reels : 2 par semaine pendant 4 semaines, puis comparez les abonnés gagnés (Socialinsider 2026 : les Reels ont 4 à 6 fois plus de vues ; sur cette page, les vidéos font moins de réactions que les photos, d’où le test).';
+      return `Test Reels : ${mix.reels} par semaine pendant 4 semaines, puis comparez les abonnés gagnés (Socialinsider 2026 : les Reels ont 4 à 6 fois plus de vues ; ${compareVideo}).`;
     }
     if (format === 'album') {
       return mix.albumsGagnent && mix.album && mix.photo
         ? `Album : médiane ${fmt(mix.album.mediane ?? 0, 1)} réactions et commentaires, contre ${fmt(mix.photo.mediane ?? 0, 1)} pour une photo, sur cette page (90 jours).`
-        : 'Album : le format le plus partagé sous 10 000 abonnés (Socialinsider 2026).';
+        : e.actuel !== null && e.actuel < 10_000
+          ? 'Album : le format le plus partagé sous 10 000 abonnés (Socialinsider 2026).'
+          : 'Album : un même sujet en plusieurs photos, au lieu de plusieurs publications rapprochées.';
     }
     return 'Photo : le format de base de la page ; reprenez un sujet qui a déjà marché.';
   };
@@ -159,11 +244,15 @@ export function construireProgramme(e: EntreeProgramme) {
   const creneaux: Creneau[] = places.map((p) => {
     const format = formatDe.get(p) as FormatProgramme;
     const jour = ajouterJours(lundi, p.jourIndex);
-    const inspiration = format === 'album' ? prendre(albumsForts, 'album')
-      : format === 'photo' ? prendre(photosFortes, 'photo')
-        : prendre(fortes, 'reel');
+    const inspiration = inspirations.get(p) ?? null;
     const accroche = inspiration ? `« ${inspiration.accroche} »` : null;
-    const sujet = format === 'collaboration'
+    const sujet = e.actualite && format !== 'collaboration'
+      ? (format === 'reel'
+        ? `Reel de 15 à 45 s sur l’actualité du jour${accroche ? `, un sujet du même genre que ${accroche}` : ''}, l’essentiel dans la première seconde et des sous-titres.`
+        : format === 'album'
+          ? `Album de 4 à 10 photos sur l’actualité du jour${accroche ? `, un sujet du même genre que ${accroche}` : ''}.`
+          : `Photo sur l’actualité du jour${accroche ? `, un sujet du même genre que ${accroche}` : ''}.`)
+      : format === 'collaboration'
       ? `Reel en collaboration avec ${e.partenaire} (co-publication Facebook) : un sujet qui parle aux deux publics${accroche ? `, par exemple dans l’esprit de ${accroche}` : ''}.`
       : format === 'reel'
         ? (accroche ? `Reel de 15 à 45 s qui refait ${accroche}, avec l’essentiel dans la première seconde et des sous-titres.` : 'Reel de 15 à 45 s : sujet À compléter.')
@@ -190,11 +279,14 @@ export function construireProgramme(e: EntreeProgramme) {
   const reperes: string[] = [];
   const actuel = Math.round(e.parSemaineActuel);
   if (total < actuel) {
-    reperes.push(`Volume : ${total} publications cette semaine au lieu de ${actuel} ces 4 dernières semaines, au moins 2 heures d’écart entre deux (Buffer 2026 : la portée par publication baisse quand la fréquence monte).`);
+    reperes.push(`Volume : ${total} publications cette semaine, contre ${actuel} par semaine en moyenne ces 4 dernières semaines ; au moins 2 heures d’écart entre deux (Buffer 2026 : la portée par publication baisse quand la fréquence monte).`);
   } else if (total > actuel) {
-    reperes.push(`Volume : ${total} publications cette semaine au lieu de ${actuel}, sans semaine vide (Buffer 2026 : une semaine sans publication freine la croissance).`);
+    reperes.push(`Volume : ${total} publications cette semaine, contre ${actuel} par semaine en moyenne ces 4 dernières semaines ; sans semaine vide (Buffer 2026 : une semaine sans publication freine la croissance).`);
   } else {
     reperes.push(`Volume : ${total} publications, comme ces 4 dernières semaines.`);
+  }
+  if (e.collaborationsRecues && e.collaborationsRecues.length > 0) {
+    reperes.push(`Collaborations : ${e.collaborationsRecues.join(', ')} vous proposent chacune un Reel co-publié cette semaine ; acceptez l’invitation sur Facebook pour qu’il paraisse aussi sur votre page.`);
   }
   if (e.partenaire) reperes.push(`Collaboration : un Reel co-publié avec ${e.partenaire} pour toucher son public, sans remettre le même fichier en ligne (Meta rétrograde les doublons).`);
   reperes.push('Partages : c’est le signal que Meta regarde le plus ; préférez les contenus utiles à envoyer à quelqu’un (Meta, Transparency Center, 2026).');
@@ -206,7 +298,9 @@ export function construireProgramme(e: EntreeProgramme) {
     reels: creneaux.filter((c) => c.format === 'reel' || c.format === 'collaboration').length,
     albums: creneaux.filter((c) => c.format === 'album').length,
     photos: creneaux.filter((c) => c.format === 'photo').length,
-    abonnesSemaine: e.gainMensuelRequis !== null ? Math.round((e.gainMensuelRequis * 7) / 30.4375) : null,
+    abonnesSemaine: e.objectifSemaine,
+    /** Heures du programme, de la meilleure tranche à la moins bonne (celles que le Coach et les agents reprennent). */
+    heures: tranches.slice(0, Math.max(0, ...parJour)).map((t) => heureDe.get(t) as number),
     creneaux,
     reperes,
     manques,

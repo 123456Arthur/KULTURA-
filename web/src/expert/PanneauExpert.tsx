@@ -22,6 +22,10 @@ type Objectif = {
   restant: number | null; progression: number | null; joursRestants: number | null;
   rythmeRequis: number | null; rythmeObserve: number | null; rythmeHorsPic: number | null; seuilPercee: number;
   dateAtteinteObservee: string | null; dateAtteinteHorsPic: string | null; enRetard: boolean | null;
+  /** Définition unique du rythme (serveur, rythme.ts), la même que Cap 2027 et le tableau de bord. */
+  verdict?: 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer'; projection?: number | null;
+  requisParMois?: number | null; observeParMois?: number | null; rythmeTenu?: number | null;
+  dateAtteinteRythme?: string | null; objectifSemaine?: number | null;
 };
 
 type Insight = { niveau: 'succes' | 'attention' | 'alerte' | 'percee' | 'info'; titre: string; detail: string; action?: string };
@@ -49,7 +53,7 @@ const etiquette = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', timeZone: TZ });
 const dateLongue = (iso: string | null) =>
   iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }) : A_COMPLETER;
-const rythme = (v: number | null) => (v === null ? A_COMPLETER : `${v.toFixed(1).replace('.', ',')} / jour`);
+const rythme = (v: number | null) => (v === null ? A_COMPLETER : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nombre(Math.round(Math.abs(v)))} / mois`);
 const decimal = (v: number | null) => (v === null ? INDISPONIBLE : v.toFixed(1).replace('.', ','));
 
 const ICONES: Record<Insight['niveau'], ReactNode> = {
@@ -132,13 +136,13 @@ function CarteObjectif({ x }: { x: Expert }) {
   const o = x.objectif;
   const p = o.progression ?? 0;
   const circonference = 2 * Math.PI * 54;
-  const statut = o.enRetard === null ? 'a_completer' : o.enRetard ? 'en_retard' : 'dans_les_temps';
+  // Même verdict et mêmes chiffres que Cap 2027 : abonnés nets par mois, requis contre gagnés ces 30 derniers jours.
+  const statut = o.verdict ?? (o.enRetard === null ? 'a_completer' : o.enRetard ? 'en_retard' : 'dans_le_rythme');
   const lignes: [string, number | null, string][] = [
-    ['Rythme nécessaire', o.rythmeRequis, 'pour atteindre la cible à temps'],
-    ['Rythme observé (30 derniers jours)', o.rythmeObserve, 'y compris les jours de percée'],
-    ['Rythme hors percées', o.rythmeHorsPic, 'le rythme régulier, sans les pics'],
+    ['Rythme requis', o.requisParMois ?? null, 'abonnés nets par mois, le même nombre chaque mois jusqu’à l’échéance'],
+    ['Rythme des 30 derniers jours', o.observeParMois ?? null, `abonnés nets par mois, percées comprises${o.rythmeTenu !== undefined && o.rythmeTenu !== null ? ` : ${Math.round(o.rythmeTenu * 100)} % du rythme requis` : ''}`],
   ];
-  const maxRythme = Math.max(0.1, ...lignes.map((l) => l[1] ?? 0));
+  const maxRythme = Math.max(1, ...lignes.map((l) => Math.abs(l[1] ?? 0)));
 
   return (
     <div className="carte expert-objectif" style={palette(x.page.code)}>
@@ -164,16 +168,17 @@ function CarteObjectif({ x }: { x: Expert }) {
           <Stat libelle="Échéance" valeur={dateLongue(o.dateCible)} court />
         </div>
         <p className="discret">
-          Date projetée au rythme hors percées :{' '}
+          Cible atteinte au rythme des 30 derniers jours :{' '}
           <strong>
-            {o.restant === 0 ? 'objectif atteint' : o.dateAtteinteHorsPic ? dateLongue(o.dateAtteinteHorsPic) : 'non mesurable pour l’instant'}
+            {o.restant === 0 ? 'objectif atteint' : o.dateAtteinteRythme ? dateLongue(o.dateAtteinteRythme) : 'non mesurable pour l’instant'}
           </strong>
+          {o.objectifSemaine !== undefined && o.objectifSemaine !== null && o.restant !== 0 ? <> · objectif de la semaine : <strong>+{nombre(o.objectifSemaine)}</strong></> : null}
         </p>
         <div className="rythmes">
           {lignes.map(([libelle, valeur, aide]) => (
             <div key={libelle} className="rythme">
               <div className="rythme-entete"><span>{libelle}</span><strong>{rythme(valeur)}</strong></div>
-              <div className="barre"><span style={{ width: `${valeur === null ? 0 : Math.min(100, (valeur / maxRythme) * 100)}%` }} /></div>
+              <div className="barre"><span style={{ width: `${valeur === null || valeur <= 0 ? 0 : Math.min(100, (valeur / maxRythme) * 100)}%` }} /></div>
               <div className="discret mini">{aide}</div>
             </div>
           ))}

@@ -1,7 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bot, CalendarDays, FileText, Flag, Images, Layers, LayoutDashboard, Lightbulb, LogOut, Palette, Radar, Settings, Target, Trophy } from 'lucide-react';
+import {
+  Bell, Bot, CalendarDays, ClipboardCheck, FileText, Flag, Images, Layers, LayoutDashboard, Lightbulb, LogOut,
+  Menu as MenuIcone, PenLine, Radar, Settings, Target, Trophy, X,
+} from 'lucide-react';
 import { api, ErreurServeurEnVeille, EVENEMENT_SESSION, type SessionUtilisateur } from './api';
+import { pointsAttention } from './lib/alertes-libelles';
 import Login from './pages/Login';
 import ReinitialiserMotDePasse from './pages/ReinitialiserMotDePasse';
 import { Chargement } from './ui';
@@ -12,6 +16,7 @@ import './fonctions.css';
 const Global = lazy(() => import('./pages/Global'));
 const PagesListe = lazy(() => import('./pages/PagesListe'));
 const Cap2027 = lazy(() => import('./pages/Cap2027'));
+const Debrief = lazy(() => import('./pages/Debrief'));
 const ProgrammeSemaine = lazy(() => import('./pages/ProgrammeSemaine'));
 const PageDetail = lazy(() => import('./pages/PageDetail'));
 const Publications = lazy(() => import('./pages/Publications'));
@@ -27,31 +32,101 @@ const Rapports = lazy(() => import('./pages/Rapports'));
 const RapportPage = lazy(() => import('./pages/Rapports').then((m) => ({ default: m.RapportPage })));
 import { EcranChangementMotDePasse } from './pages/MonCompte';
 
+type Lien = { to: string; libelle: string; icone: ReactNode; fin?: boolean; compteur?: number };
+
+/** Navigation groupée par usage : piloter (où en suis-je), publier (que faire), analyser (pourquoi). */
+function groupesDeNavigation(nbAlertes: number): { titre: string; liens: Lien[] }[] {
+  return [
+    {
+      titre: 'Piloter',
+      liens: [
+        { to: '/', libelle: 'Tableau de bord', icone: <LayoutDashboard />, fin: true },
+        { to: '/cap', libelle: 'Cap 2027', icone: <Flag /> },
+        { to: '/debrief', libelle: 'Débrief', icone: <ClipboardCheck /> },
+        { to: '/alertes', libelle: 'Alertes', icone: <Bell />, compteur: nbAlertes },
+      ],
+    },
+    {
+      titre: 'Publier',
+      liens: [
+        { to: '/semaine', libelle: 'Programme', icone: <CalendarDays /> },
+        { to: '/studio', libelle: 'Atelier de texte', icone: <PenLine /> },
+        { to: '/idees', libelle: 'Idées', icone: <Lightbulb /> },
+        { to: '/coach', libelle: 'Mon coach', icone: <Target /> },
+      ],
+    },
+    {
+      titre: 'Analyser',
+      liens: [
+        { to: '/pages', libelle: 'Pages', icone: <Layers /> },
+        { to: '/publications', libelle: 'Publications', icone: <Images /> },
+        { to: '/classement', libelle: 'Classement', icone: <Trophy /> },
+        { to: '/concurrents', libelle: 'Veille', icone: <Radar /> },
+        { to: '/rapports', libelle: 'Rapports', icone: <FileText /> },
+        { to: '/agents', libelle: 'Agents IA', icone: <Bot /> },
+      ],
+    },
+  ];
+}
+
+/** Raccourcis du téléphone : les quatre écrans de la routine, et le menu complet. */
+const ONGLETS: Lien[] = [
+  { to: '/', libelle: 'Accueil', icone: <LayoutDashboard />, fin: true },
+  { to: '/cap', libelle: 'Cap', icone: <Flag /> },
+  { to: '/semaine', libelle: 'Programme', icone: <CalendarDays /> },
+  { to: '/debrief', libelle: 'Débrief', icone: <ClipboardCheck /> },
+];
+
+function LiensGroupes({ groupes, onChoix }: { groupes: { titre: string; liens: Lien[] }[]; onChoix?: () => void }) {
+  return (
+    <>
+      {groupes.map((g) => (
+        <div key={g.titre} className="nav-groupe">
+          <p className="nav-titre">{g.titre}</p>
+          {g.liens.map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.fin} onClick={onChoix} className={({ isActive }) => `nav-lien${isActive ? ' actif' : ''}`}>
+              {l.icone}
+              <span>{l.libelle}</span>
+              {l.compteur ? <span className="nav-compteur" aria-label={`${l.compteur} alertes`}>{l.compteur}</span> : null}
+            </NavLink>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDeconnecte: () => void }) {
   const { pathname } = useLocation();
   const [nbAlertes, setNbAlertes] = useState(0);
+  const [menuOuvert, setMenuOuvert] = useState(false);
+  const boutonMenu = useRef<HTMLButtonElement>(null);
+  const tiroir = useRef<HTMLDivElement>(null);
   const role = session.role;
+  const groupes = groupesDeNavigation(nbAlertes);
 
   useEffect(() => {
-    api<unknown[]>('/alerts').then((a) => setNbAlertes(a.length)).catch(() => setNbAlertes(0));
+    api<{ type: string; statut?: string }[]>('/alerts').then((a) => setNbAlertes(pointsAttention(a).length)).catch(() => setNbAlertes(0));
   }, [pathname]);
 
-  const liens = [
-    { to: '/', libelle: 'Tableau de bord', icone: <LayoutDashboard />, fin: true },
-    { to: '/cap', libelle: 'Cap 2027', icone: <Flag /> },
-    { to: '/semaine', libelle: 'Programme', icone: <CalendarDays /> },
-    { to: '/pages', libelle: 'Pages', icone: <Layers /> },
-    { to: '/publications', libelle: 'Publications', icone: <Images /> },
-    { to: '/coach', libelle: 'Mon coach', icone: <Target /> },
-    { to: '/agents', libelle: 'Agents IA', icone: <Bot /> },
-    { to: '/studio', libelle: 'Studio de contenu', icone: <Palette /> },
-    { to: '/classement', libelle: 'Classement', icone: <Trophy /> },
-    { to: '/idees', libelle: 'Idées', icone: <Lightbulb /> },
-    { to: '/concurrents', libelle: 'Veille', icone: <Radar /> },
-    { to: '/rapports', libelle: 'Rapports', icone: <FileText /> },
-    { to: '/alertes', libelle: 'Alertes', icone: <Bell />, compteur: nbAlertes },
-    { to: '/reglages', libelle: 'Réglages', icone: <Settings /> },
-  ];
+  // Le menu du téléphone se ferme à chaque changement d'écran.
+  useEffect(() => { setMenuOuvert(false); }, [pathname]);
+
+  // Menu ouvert : la page derrière ne défile plus, Échap ferme, le focus va au menu puis revient au bouton.
+  useEffect(() => {
+    if (!menuOuvert) return;
+    const avant = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    tiroir.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const surTouche = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOuvert(false); };
+    window.addEventListener('keydown', surTouche);
+    const bouton = boutonMenu.current;
+    return () => {
+      document.body.style.overflow = avant;
+      window.removeEventListener('keydown', surTouche);
+      bouton?.focus();
+    };
+  }, [menuOuvert]);
 
   async function deconnecter() {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
@@ -59,33 +134,44 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
   }
 
   return (
-    <div className="layout">
-      <nav className="menu" aria-label="Navigation principale">
-        <div className="marque">
-          <img className="marque-image" src="/logo-marque.png" alt="Pilotage des réseaux" width={1537} height={290} />
+    <div className="app">
+      <aside className="lateral" aria-label="Navigation principale">
+        <NavLink to="/" className="lateral-marque" aria-label="Tableau de bord">
+          <img src="/logo-marque.png" alt="Pilotage des réseaux" width={1537} height={290} />
+        </NavLink>
+        <nav className="lateral-nav" aria-label="Écrans">
+          <LiensGroupes groupes={groupes} />
+        </nav>
+        <div className="lateral-pied">
+          <NavLink to="/reglages" className={({ isActive }) => `nav-lien${isActive ? ' actif' : ''}`}>
+            <Settings /><span>Réglages</span>
+          </NavLink>
+          <div className="lateral-compte">
+            <span className="lateral-nom" title={session.nom}>{session.nom}</span>
+            <button type="button" className="lateral-sortie" onClick={deconnecter} aria-label="Se déconnecter">
+              <LogOut />
+            </button>
+          </div>
         </div>
-        <div className="menu-liens">
-          {liens.map((l) => (
-            <NavLink key={l.to} to={l.to} end={l.fin} className={({ isActive }) => (isActive ? 'actif' : undefined)}>
-              {l.icone}
-              <span>{l.libelle}</span>
-              {l.compteur ? <span className="compteur">{l.compteur}</span> : null}
-            </NavLink>
-          ))}
-        </div>
-        <div className="menu-bas">
-          <span className="menu-nom">{session.nom}</span>
-          <button type="button" className="lien" onClick={deconnecter}>
-            <LogOut /><span>Déconnexion</span>
-          </button>
-        </div>
-      </nav>
+      </aside>
+
+      <header className="entete-mobile">
+        <NavLink to="/" className="entete-mobile-marque" aria-label="Tableau de bord">
+          <img src="/logo-marque.png" alt="Pilotage des réseaux" width={1537} height={290} />
+        </NavLink>
+        <NavLink to="/alertes" className="entete-mobile-alertes" aria-label={`Alertes${nbAlertes ? ` : ${nbAlertes}` : ''}`}>
+          <Bell />
+          {nbAlertes ? <span className="nav-compteur">{nbAlertes}</span> : null}
+        </NavLink>
+      </header>
+
       <main className="contenu">
         <LimiteErreurEcran key={pathname}>
         <Suspense fallback={<Chargement n={4} />}>
           <Routes>
             <Route path="/" element={<Global />} />
             <Route path="/cap" element={<Cap2027 />} />
+            <Route path="/debrief" element={<Debrief />} />
             <Route path="/semaine" element={<ProgrammeSemaine />} />
             <Route path="/pages" element={<PagesListe />} />
             <Route path="/pages/:code" element={<PageDetail role={role} />} />
@@ -104,8 +190,59 @@ function Coque({ session, onDeconnecte }: { session: SessionUtilisateur; onDecon
           </Routes>
         </Suspense>
         </LimiteErreurEcran>
+        <footer className="mention-droits">Pilotage des réseaux · application privée · tous droits réservés</footer>
       </main>
-      <footer className="mention-droits">Pilotage des réseaux · application privée · tous droits réservés</footer>
+
+      <nav className="onglets" aria-label="Raccourcis">
+        {ONGLETS.map((l) => (
+          <NavLink key={l.to} to={l.to} end={l.fin} className={({ isActive }) => `onglet${isActive ? ' actif' : ''}`}>
+            {l.icone}<span>{l.libelle}</span>
+          </NavLink>
+        ))}
+        <button
+          ref={boutonMenu}
+          type="button"
+          className={`onglet${menuOuvert ? ' actif' : ''}`}
+          aria-expanded={menuOuvert}
+          aria-controls="menu-complet"
+          onClick={() => setMenuOuvert((v) => !v)}
+        >
+          <MenuIcone /><span>Menu</span>
+        </button>
+      </nav>
+
+      {menuOuvert && (
+        <div className="tiroir-fond" onClick={() => setMenuOuvert(false)}>
+          <div
+            id="menu-complet"
+            ref={tiroir}
+            className="tiroir"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="tiroir-tete">
+              <span className="tiroir-nom">{session.nom}</span>
+              <button type="button" className="tiroir-fermer" onClick={() => setMenuOuvert(false)} aria-label="Fermer le menu">
+                <X />
+              </button>
+            </div>
+            <div className="tiroir-liens">
+              <LiensGroupes groupes={groupes} onChoix={() => setMenuOuvert(false)} />
+              <div className="nav-groupe">
+                <p className="nav-titre">Compte</p>
+                <NavLink to="/reglages" className={({ isActive }) => `nav-lien${isActive ? ' actif' : ''}`}>
+                  <Settings /><span>Réglages</span>
+                </NavLink>
+                <button type="button" className="nav-lien" onClick={deconnecter}>
+                  <LogOut /><span>Déconnexion</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

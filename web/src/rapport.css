@@ -59,10 +59,6 @@
 
 /* Impression : une page propre, sans menu ni boutons. */
 @media print {
-  .menu, .mention-droits, .no-print { display: none !important; }
-  .layout { display: block !important; }
-  .contenu { margin: 0 !important; padding: 0 !important; }
-  body { background: #fff !important; }
   .rapport { max-width: none; gap: 14px; }
   .rapport-bloc, .rapport-note, .carte { box-shadow: none !important; break-inside: avoid; }
   .rapport-score { background: #1f5c46 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

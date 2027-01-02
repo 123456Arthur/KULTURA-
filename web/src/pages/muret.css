@@ -1,0 +1,168 @@
+/* Tableau de bord : titre d'état, tour de la course (façon muret des stands) et programme du jour.
+   La tour est la seule pièce sombre de l'écran ; sa mise en page suit sa propre largeur (requêtes de conteneur). */
+
+/* En-tête */
+.mur-tete { display: grid; gap: 10px; }
+.mur-tete h1 { margin: 0; font-size: clamp(2rem, 3.4vw, 2.85rem); line-height: 1.06; max-width: 22ch; }
+.mur-tete .mur-sous { color: var(--texte-2); font-size: 1rem; line-height: 1.5; max-width: 72ch; margin: 0; }
+.mur-tete .mur-sous strong { color: var(--texte); }
+.mur-tete .mur-baisse { padding-left: 12px; border-left: 3px solid var(--etat-mauvais); }
+.mur-tete .mur-baisse strong { color: var(--etat-mauvais); }
+.mur-tete .mur-baisse a {
+  color: var(--texte); font-weight: 600; text-decoration: underline; text-decoration-color: var(--filet); text-underline-offset: 3px;
+}
+.mur-tete .mur-baisse a:hover { text-decoration-color: currentColor; }
+.mur-tete-bas { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin-top: 4px; }
+
+/* Tour */
+.mur-tour {
+  position: relative; overflow: hidden; border-radius: 20px; padding: 22px 14px 16px;
+  background: var(--encre); color: #f1f3ef; box-shadow: 0 30px 60px -36px rgba(19, 26, 23, 0.75);
+}
+.mur-tour::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--livree); }
+.mur-tour-tete { padding: 0 10px 14px; display: grid; gap: 4px; }
+.mur-tour-tete h2 { margin: 0; color: #fff; font-size: 1.4rem; }
+.mur-tour-tete p { color: #a3afa8; font-size: 0.86rem; max-width: 86ch; margin: 0; }
+.mur-corps { container: tour / inline-size; }
+
+.mur-colonnes, .mur-ligne {
+  display: grid; align-items: center; gap: 10px;
+  grid-template-columns: 40px minmax(180px, 1.6fr) minmax(120px, 1fr) 92px 96px 96px 86px 124px;
+  grid-template-areas: 'pos page abo sept rythme eng sem etat';
+}
+.mur-colonnes {
+  padding: 0 12px 8px; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.12em; color: #97a39c; font-weight: 700;
+}
+.mur-lignes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mur-lignes li { animation: mur-entree 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.mur-ligne {
+  padding: 10px 12px; border-radius: 12px; color: inherit; background: rgba(255, 255, 255, 0.035);
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+.mur-ligne:hover { background: rgba(255, 255, 255, 0.085); transform: translateX(3px); }
+.mur-ligne:focus-visible { background: rgba(255, 255, 255, 0.085); outline: 2px solid var(--jaune); outline-offset: 2px; }
+
+.mur-pos { grid-area: pos; font-family: var(--serif); font-size: 1.4rem; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.mur-page { grid-area: page; display: flex; align-items: center; gap: 11px; min-width: 0; }
+.mur-page .avatar { width: 36px; height: 36px; border-radius: 10px; flex: none; font-size: 0.8rem; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08); }
+.mur-identite { display: grid; gap: 2px; min-width: 0; }
+.mur-nom { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mur-note { color: #b6c1ba; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.mur-abonnes { grid-area: abo; display: grid; gap: 4px; min-width: 0; }
+.mur-abonnes strong { font-variant-numeric: tabular-nums; color: #fff; }
+.mur-abonnes small, .mur-7j small { color: #a3afa8; font-size: 0.72rem; }
+.mur-piste { position: relative; display: block; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.mur-piste span {
+  position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), var(--jaune));
+  transform-origin: left center; animation: course-remplie 1.1s cubic-bezier(0.22, 0.8, 0.2, 1) 0.2s both;
+}
+.mur-7j { grid-area: sept; display: grid; gap: 2px; }
+.mur-7j strong { font-variant-numeric: tabular-nums; font-weight: 750; color: #d6ddd8; }
+.mur-7j strong.haut { color: #7fd6a4; }
+.mur-7j strong.bas { color: #ff9b80; }
+.mur-rythme { grid-area: rythme; display: grid; }
+.mur-rythme b { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.mur-rythme.bon b { color: #7fd6a4; }
+.mur-rythme.moyen b { color: #f0c46d; }
+.mur-rythme.mauvais b { color: #ff9b80; }
+.mur-rythme.neutre b { color: #b6c1ba; }
+.mur-eng { grid-area: eng; display: grid; }
+.mur-eng b { font-weight: 600; font-variant-numeric: tabular-nums; color: #d6ddd8; }
+/* Donnée manquante : « À compléter », en petit, pour ne pas ressembler à un chiffre. */
+.mur-ligne .vide, .mur-rythme.vide b { font-size: 0.78rem; font-weight: 600; color: #b6c1ba; letter-spacing: 0; }
+.mur-lib { display: none; color: #a3afa8; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 650; }
+.mur-secteurs { grid-area: sem; display: flex; gap: 4px; }
+.mur-secteurs i, .mur-legende i { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: #3a4640; }
+.s-gagnee, .s-atteint { background: #7fd6a4 !important; }
+.s-moitie { background: #f0c46d !important; }
+.s-perdue { background: #ff9b80 !important; }
+.mur-etat {
+  grid-area: etat; justify-self: start; font-size: 0.74rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  background: rgba(109, 122, 115, 0.2); color: #d0d7d2;
+}
+.mur-etat.e-en_avance, .mur-etat.e-atteint, .mur-etat.e-dans_le_rythme { background: rgba(47, 122, 87, 0.26); color: #7fd6a4; }
+.mur-etat.e-a_accelerer { background: rgba(224, 168, 63, 0.22); color: #f0c46d; }
+.mur-etat.e-en_retard { background: rgba(194, 85, 58, 0.26); color: #ff9b80; }
+.mur-legende { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 12px 12px 0; color: #a3afa8; font-size: 0.75rem; align-items: center; margin: 0; }
+.mur-legende span { display: inline-flex; align-items: center; gap: 6px; }
+.mur-legende i { width: 11px; height: 11px; border-radius: 3px; }
+
+@keyframes mur-entree { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+
+/* Tour étroite (tablette, téléphone, barre latérale ouverte) : chaque page sur trois lignes, tout reste visible. */
+@container tour (max-width: 930px) {
+  .mur-colonnes { display: none; }
+  .mur-ligne {
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    grid-template-areas: 'pos page page rythme' 'pos abo abo eng' 'pos sept sem etat';
+    gap: 8px 12px; padding: 12px 10px;
+  }
+  .mur-lib { display: block; }
+  .mur-pos { align-self: start; font-size: 1.15rem; padding-top: 6px; }
+  .mur-page .avatar { width: 32px; height: 32px; }
+  .mur-nom { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .mur-rythme, .mur-eng { justify-items: end; text-align: right; }
+  .mur-rythme .mur-lib { order: 2; }
+  .mur-abonnes { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+  .mur-7j { grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 8px; }
+  .mur-7j .mur-lib { display: none; }
+  .mur-7j small { white-space: nowrap; }
+  .mur-secteurs { justify-self: end; }
+  .mur-secteurs i { width: 13px; height: 13px; }
+  .mur-etat { justify-self: end; font-size: 0.7rem; padding: 3px 9px; }
+}
+@container tour (max-width: 380px) {
+  .mur-ligne { grid-template-areas: 'pos page page rythme' 'pos abo abo eng' 'pos sept sept sept' 'pos sem sem etat'; }
+  .mur-secteurs { justify-self: start; }
+}
+
+/* Aujourd'hui / demain */
+.auj { background: var(--surface); border: 1px solid var(--filet); border-radius: 18px; padding: 20px 20px 8px; box-shadow: var(--ombre-douce); }
+.auj-tete { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; }
+.auj-tete h2 { margin: 0 0 4px; font-size: 1.4rem; }
+.auj-tete p { color: var(--discret); font-size: 0.86rem; margin: 0; }
+.auj-liste { list-style: none; margin: 0; padding: 0; }
+.auj-page + .auj-page { border-top: 1px solid var(--filet); }
+.auj-lien {
+  display: grid; grid-template-columns: minmax(160px, 230px) minmax(0, 1fr); gap: 6px 18px; align-items: center;
+  padding: 12px 6px; border-radius: 10px; color: inherit; transition: background-color 0.18s ease;
+}
+.auj-lien:hover { background: #f6f7f4; }
+.auj-nom { grid-row: span 2; display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.auj-nom i { width: 4px; height: 22px; border-radius: 3px; background: linear-gradient(180deg, var(--c1), var(--c2)); flex: none; }
+.auj-creneaux { display: flex; flex-wrap: wrap; gap: 6px; }
+.auj-creneaux em { color: var(--discret); font-size: 0.84rem; }
+/* Le format se lit dans le texte : les couleurs d'état (vert, or, terracotta) restent réservées aux résultats. */
+.auj-creneau {
+  font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  background: var(--etat-neutre-fond); color: var(--texte-2); font-variant-numeric: tabular-nums; border: 1px solid transparent;
+}
+.auj-creneau.passe {
+  background: transparent; border-color: var(--filet); color: var(--discret);
+  text-decoration: line-through; text-decoration-color: rgba(0, 0, 0, 0.25);
+}
+.auj-creneau.fait { background: var(--etat-bon-fond); color: var(--etat-bon); }
+.auj-creneau.prochain { background: var(--encre); color: #fff; }
+.auj-prochain { color: var(--texte-2); font-size: 0.84rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auj-prochain b { color: var(--texte); }
+
+/* Publication récente sans texte */
+.tb-pub-texte.sans-texte { color: var(--discret); font-style: italic; }
+
+/* Titre de section avec les puces de période */
+.tb-periode { align-items: flex-end; }
+.tb-periode .filtres { margin: 0; }
+
+@media (max-width: 760px) {
+  .mur-tour { padding: 18px 8px 14px; border-radius: 18px; }
+  .mur-tour-tete { padding: 0 6px 12px; }
+  .auj { padding: 16px 14px 6px; }
+  .auj-lien { grid-template-columns: minmax(0, 1fr); padding: 12px 2px; }
+  .auj-nom { grid-row: auto; }
+  .auj-prochain { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mur-lignes li, .mur-piste span { animation: none; }
+  .mur-ligne { transition: none; }
+  .mur-ligne:hover { transform: none; }
+}

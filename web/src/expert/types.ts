@@ -34,7 +34,19 @@ export type ObjectifExpert = {
   dateAtteinteObservee: string | null;
   dateAtteinteHorsPic: string | null;
   enRetard: boolean | null;
+  /** Définition unique du rythme (serveur, rythme.ts), la même que Cap 2027 et le tableau de bord. */
+  verdict?: 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer';
+  /** Abonnés à l'échéance au rythme des 30 derniers jours (en ligne droite). */
+  projection?: number | null;
+  requisParMois?: number | null;
+  observeParMois?: number | null;
+  rythmeTenu?: number | null;
+  dateAtteinteRythme?: string | null;
+  objectifSemaine?: number | null;
 };
+
+/** Résumé du programme de la semaine en cours (heures, formats, objectif) : il fait foi pour le Coach et les agents. */
+export type ResumeProgrammeExpert = { lundi: string; total: number; reels: number; albums: number; photos: number; heures: number[]; abonnesSemaine: number | null };
 
 export type Insight = {
   niveau: 'succes' | 'attention' | 'alerte' | 'percee' | 'info';
@@ -45,6 +57,7 @@ export type Insight = {
 
 export type ExpertDonnees = {
   page: { nom: string; code: string; cible: number; dateCible: string | null };
+  programme?: ResumeProgrammeExpert | null;
   objectif: ObjectifExpert;
   percees: {
     jour: string;

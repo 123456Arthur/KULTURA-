@@ -11,6 +11,8 @@ export type ObjectifParcours = {
   restant: number | null;
   dateCible: string | null;
   enRetard: boolean | null;
+  verdict?: 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer';
+  projection?: number | null;
 };
 
 const JALONS = [25, 50, 75, 100];
@@ -52,8 +54,19 @@ export function Parcours({ objectif: o }: { objectif: ObjectifParcours }) {
     suite = <strong>Objectif atteint</strong>;
   }
 
-  const rythme =
-    o.enRetard === null ? 'Statut : À compléter' : o.enRetard ? 'En retard au rythme actuel' : 'Dans les temps';
+  // Les mots de Cap 2027 ; « de justesse » quand le rythme actuel laisse la cible un peu hors de portée.
+  const motsVerdict: Record<string, string> = {
+    atteint: 'Objectif atteint',
+    en_avance: 'En avance sur le rythme',
+    dans_le_rythme: 'Dans le rythme',
+    a_accelerer: 'Rythme à accélérer',
+    en_retard: 'En retard sur le rythme',
+    a_completer: 'Statut : À compléter',
+  };
+  const juste = o.verdict === 'dans_le_rythme' && o.projection != null && o.cible !== null && o.projection < o.cible;
+  const rythme = o.verdict
+    ? `${motsVerdict[o.verdict]}${juste ? ', de justesse' : ''}`
+    : o.enRetard === null ? 'Statut : À compléter' : o.enRetard ? 'En retard sur le rythme' : 'Dans le rythme';
 
   return (
     <div className="parcours" aria-label="Parcours vers l’objectif">

@@ -2,7 +2,8 @@
 // veille du domaine) et produit des recommandations explicables. Aucune valeur n’est inventée : une donnée absente
 // reste « À compléter ». Fonctions pures, testées sans base de données.
 import type { analyserPage } from './analyse';
-import { decimalFr, nombreFr } from './analyse';
+import { decimalFr, nombreFr, phraseProjection, phraseRythme } from './analyse';
+import { MOTS_VERDICT } from './rythme';
 import type { ScoreResultat } from './calculs';
 
 type AnalysePage = ReturnType<typeof analyserPage>;
@@ -51,14 +52,19 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
   const reco: Recommandation[] = [];
   const { objectif } = e.analyse;
 
-  if (objectif.enRetard === true) {
+  const hebdo = objectif.objectifSemaine;
+  if (objectif.verdict === 'en_retard' || objectif.verdict === 'a_accelerer') {
     reco.push({
-      priorite: 'haute',
-      titre: 'Objectif d’abonnés en retard',
-      action: `Rythme observé hors pics : ${objectif.rythmeHorsPic !== null ? `${decimalFr(objectif.rythmeHorsPic)} abonnés par jour` : 'À compléter'}, contre ${objectif.rythmeRequis !== null ? `${decimalFr(objectif.rythmeRequis)} par jour` : 'À compléter'} nécessaires. Reprenez les formats et créneaux qui ont percé (sections ci-dessous).`,
+      priorite: objectif.verdict === 'en_retard' ? 'haute' : 'moyenne',
+      titre: MOTS_VERDICT[objectif.verdict],
+      action: `${phraseRythme(objectif)} ${phraseProjection(objectif)}${hebdo !== null ? ` Objectif de la semaine : +${nombreFr(hebdo)} abonnés.` : ''} Suivez le Programme de la semaine.`.replace(/\s+/g, ' ').trim(),
     });
-  } else if (objectif.enRetard === false) {
-    reco.push({ priorite: 'basse', titre: 'Objectif sur la bonne trajectoire', action: 'Gardez le rythme actuel et surveillez la courbe chaque semaine.' });
+  } else if (objectif.verdict === 'dans_le_rythme' || objectif.verdict === 'en_avance') {
+    reco.push({
+      priorite: 'basse',
+      titre: MOTS_VERDICT[objectif.verdict] + (objectif.rythmeTenu !== null && objectif.rythmeTenu < 1 ? ', de justesse' : ''),
+      action: `${phraseRythme(objectif)} ${phraseProjection(objectif)} Gardez ce qui marche et surveillez la courbe chaque semaine.`.replace(/\s+/g, ' ').trim(),
+    });
   }
 
   if (e.derniereLe) {
@@ -74,25 +80,26 @@ export function recommandationsRapport(e: EntreeRapport): Recommandation[] {
     reco.push({ priorite: 'moyenne', titre: 'Dernière publication à compléter', action: 'Aucune publication enregistrée pour cette page.' });
   }
 
-  const formats = e.analyse.formats.filter((f) => f.publications >= 3 && f.scoreMedian !== null);
+  // Formats comparés comme au Programme : médianes, au moins 8 publications, écart d'au moins 20 % avec le suivant.
+  const formats = e.analyse.formats.filter((f) => f.publications >= 8 && f.scoreMedian !== null);
   if (formats.length >= 2) {
     const meilleur = formats[0];
-    const pire = formats[formats.length - 1];
-    if (meilleur && pire && meilleur.scoreMoyen !== null && pire.scoreMoyen !== null && meilleur.scoreMoyen >= 1.2 * pire.scoreMoyen) {
+    const second = formats[1];
+    if (meilleur && second && meilleur.scoreMedian !== null && second.scoreMedian !== null && meilleur.scoreMedian >= 1.2 * second.scoreMedian) {
       reco.push({
         priorite: 'moyenne',
-        titre: `Privilégier le format « ${meilleur.format} »`,
-        action: `Score moyen de ${decimalFr(meilleur.scoreMoyen, 0)} sur ${nombreFr(meilleur.publications)} publications, contre ${decimalFr(pire.scoreMoyen, 0)} pour « ${pire.format} ». Augmentez sa part dans la semaine.`,
+        titre: `Le format « ${meilleur.format} » mène`,
+        action: `Médiane de ${decimalFr(meilleur.scoreMedian, 1)} réactions et commentaires sur ${nombreFr(meilleur.publications)} publications, contre ${decimalFr(second.scoreMedian, 1)} pour « ${second.format} ». Le Programme de la semaine en tient compte.`,
       });
     }
   }
 
-  const creneau = e.analyse.creneaux.meilleurs[0];
-  if (creneau) {
+  // Les heures à suivre sont celles du Programme de la semaine (tranches de 3 h, médianes, 8 publications par tranche).
+  if (e.analyse.creneaux.meilleurs.length > 0) {
     reco.push({
       priorite: 'basse',
-      titre: 'Créneau le plus efficace',
-      action: `${creneau.jour} à ${creneau.heure} h (${nombreFr(creneau.publications)} publications, score moyen ${decimalFr(creneau.scoreMoyen ?? 0, 0)}). Programmez-y vos publications clés.`,
+      titre: 'Heures de publication',
+      action: 'Publiez aux heures du Programme de la semaine : ce sont les tranches de 3 h qui font le plus de réactions et de commentaires sur cette page (90 jours).',
     });
   }
 
@@ -158,6 +165,10 @@ export function construireRapport(e: EntreeRapport) {
       rythme_requis: objectif.rythmeRequis,
       jours_restants: objectif.joursRestants,
       en_retard: objectif.enRetard,
+      verdict: objectif.verdict,
+      rythme_tenu: objectif.rythmeTenu,
+      abonnes_requis_par_mois: objectif.requisParMois,
+      abonnes_gagnes_par_mois: objectif.observeParMois,
       publications: qualite.publications,
       publications_mesurees: e.publicationsMesurees,
       derniere_publication: e.derniereLe ? e.derniereLe.toISOString() : null,

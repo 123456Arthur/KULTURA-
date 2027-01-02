@@ -1,0 +1,497 @@
+/*
+ * Couche de design finale (chargée en dernier) : coque de l'application et finitions communes.
+ * Charte : fond clair et uni, encre vert-noir, trois teintes de livrée (vert profond, terracotta, or), titres en serif.
+ * Une seule pièce spectaculaire par écran (la tour sombre) ; tout le reste reste sobre et précis.
+ */
+:root {
+  --encre: #131a17;
+  --encre-2: #1d2622;
+  --filet: #e3e7e2;
+  --fond: #f3f4f1;
+  --barre-largeur: 252px;
+  --hauteur-onglets: 64px;
+  /* Texte discret : au moins 4,5:1 sur blanc et sur le fond (WCAG AA), même en petit. */
+  --discret: #5f6962;
+}
+
+body {
+  background: var(--fond);
+}
+
+/* ---------------------------------------------------------------- Coque */
+.app {
+  display: grid;
+  grid-template-columns: var(--barre-largeur) minmax(0, 1fr);
+  min-height: 100vh;
+  /* Les rangées gardent leur hauteur naturelle : l'en-tête ne s'étire pas pendant le chargement. */
+  align-content: start;
+}
+
+.lateral {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 22px 12px 14px;
+  background: var(--surface);
+  border-right: 1px solid var(--filet);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.lateral-marque {
+  display: block;
+  padding: 4px 12px 16px;
+}
+
+.lateral-marque img {
+  display: block;
+  width: 148px;
+  height: auto;
+}
+
+.lateral-nav {
+  display: grid;
+}
+
+.nav-groupe {
+  display: grid;
+  gap: 1px;
+  padding: 10px 0;
+}
+
+.nav-groupe + .nav-groupe {
+  border-top: 1px solid var(--filet);
+}
+
+.nav-titre {
+  margin: 0;
+  padding: 2px 12px 7px;
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--discret);
+}
+
+.nav-lien {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--texte-2);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 560;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.nav-lien svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--discret);
+  transition: color 0.18s ease;
+}
+
+.nav-lien:hover {
+  background: #f1f3f0;
+  color: var(--texte);
+}
+
+.nav-lien.actif {
+  background: var(--encre);
+  color: #fff;
+  font-weight: 650;
+}
+
+.nav-lien.actif svg {
+  color: var(--jaune);
+}
+
+.nav-compteur {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--rouge);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.lateral-pied {
+  margin-top: auto;
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--filet);
+}
+
+.lateral-compte {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 0 12px;
+}
+
+.lateral-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.84rem;
+  color: var(--discret);
+}
+
+.lateral-sortie {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--filet);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--texte-2);
+  cursor: pointer;
+}
+
+.lateral-sortie:hover {
+  color: var(--rouge-fonce);
+  border-color: var(--bordure-forte);
+}
+
+.lateral-sortie svg {
+  width: 16px;
+  height: 16px;
+}
+
+.contenu {
+  width: 100%;
+  max-width: 1320px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 30px clamp(20px, 3.2vw, 44px) 28px;
+}
+
+.entete-mobile,
+.onglets {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- Téléphone et tablette */
+@media (max-width: 1023px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lateral {
+    display: none;
+  }
+
+  .entete-mobile {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background: rgba(255, 255, 255, 0.92);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid var(--filet);
+  }
+
+  .entete-mobile-marque img {
+    display: block;
+    height: 26px;
+    width: auto;
+  }
+
+  .entete-mobile-alertes {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    color: var(--texte);
+  }
+
+  .entete-mobile-alertes svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .entete-mobile-alertes .nav-compteur {
+    position: absolute;
+    top: 3px;
+    right: 0;
+  }
+
+  .onglets {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.96);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    backdrop-filter: saturate(1.4) blur(14px);
+    border-top: 1px solid var(--filet);
+  }
+
+  .onglet {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    min-height: 54px;
+    padding: 4px 2px;
+    border: 0;
+    background: none;
+    color: var(--discret);
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .onglet svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .onglet.actif {
+    color: var(--encre);
+  }
+
+  .onglet.actif svg {
+    color: var(--encre);
+  }
+
+  .onglet.actif::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: 30%;
+    right: 30%;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--livree);
+  }
+
+  .contenu {
+    padding: 18px 16px calc(var(--hauteur-onglets) + 28px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Menu complet du téléphone : une feuille qui monte du bas, groupes sur deux colonnes. */
+.tiroir-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(19, 26, 23, 0.46);
+  animation: apparait 0.2s ease both;
+}
+
+.tiroir {
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 10px 14px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -20px 50px -20px rgba(19, 26, 23, 0.5);
+  animation: tiroir-monte 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.tiroir::before {
+  content: '';
+  display: block;
+  width: 44px;
+  height: 4px;
+  margin: 2px auto 8px;
+  border-radius: 4px;
+  background: var(--livree);
+}
+
+.tiroir-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px 6px;
+}
+
+.tiroir-nom {
+  font-size: 0.86rem;
+  color: var(--discret);
+}
+
+.tiroir-fermer {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--filet);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.tiroir-liens {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 10px;
+}
+
+.tiroir .nav-groupe + .nav-groupe {
+  border-top: 0;
+}
+
+.tiroir .nav-lien {
+  min-height: 44px;
+  padding: 10px;
+  font-size: 0.88rem;
+}
+
+@keyframes tiroir-monte {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (min-width: 1024px) {
+  .tiroir-fond {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- Finitions communes */
+/* Une carte ne bouge au survol que si elle se clique : le mouvement annonce une action. */
+@media (hover: hover) and (pointer: fine) {
+  .carte:hover {
+    transform: none;
+    box-shadow: var(--ombre-douce);
+  }
+
+  a.carte:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ombre-relevee);
+  }
+}
+
+h1 {
+  font-size: clamp(1.8rem, 2.7vw, 2.4rem);
+}
+
+.mention-droits {
+  margin: 44px auto 0;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tiroir,
+  .tiroir-fond {
+    animation: none;
+  }
+}
+
+/* Les boutons de navigation ne prennent pas le style des boutons d'action (fond terracotta, halo, soulèvement). */
+.nav-lien,
+.onglet,
+.lateral-sortie,
+.tiroir-fermer {
+  box-shadow: none;
+  letter-spacing: normal;
+}
+
+.nav-lien {
+  justify-content: flex-start;
+}
+
+.nav-lien:hover,
+.onglet:hover,
+.lateral-sortie:hover,
+.tiroir-fermer:hover {
+  transform: none;
+  filter: none;
+}
+
+/* Couleurs d'état, les mêmes partout : vert = tenu, or = à moitié ou à accélérer, terracotta = manqué. */
+:root {
+  --etat-bon: #2f7a57;
+  --etat-bon-fond: #e3f1e9;
+  --etat-moyen: #8f6410;
+  --etat-moyen-fond: #fbf0d9;
+  --etat-mauvais: #9c3f27;
+  --etat-mauvais-fond: #f8e3dc;
+  --etat-neutre: #6d7a73;
+  --etat-neutre-fond: #eef1ee;
+}
+
+/* Pastilles de choix (pages, semaines) : pas d'ombre rouge ni de saut des boutons d'action. */
+button.segment, button.choix-page, button.atelier-copier { box-shadow: none; }
+button.segment:hover, button.choix-page:hover, button.atelier-copier:hover { transform: none; filter: none; }
+
+/* Impression (tous les écrans) : seulement le contenu, sans barre latérale, en-tête mobile, onglets ni menu. */
+@media print {
+  .lateral, .entete-mobile, .onglets, .tiroir, .tiroir-fond, .mention-droits, .no-print, button, .bouton, .filtres, .segments { display: none !important; }
+  .app { display: block !important; min-height: 0 !important; }
+  .contenu { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  body { background: #fff !important; }
+  body::before { display: none !important; }
+  .mur-tour, .deb-resume, .prog-chiffres { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .carte, .auj, .mur-tour, .deb-carte { box-shadow: none !important; break-inside: avoid; }
+}
+
+/* Focus clavier : un contour encre bien visible sur les fonds clairs, or sur les fonds sombres. */
+:focus-visible { outline: 2px solid var(--encre); outline-offset: 2px; }
+.mur-tour :focus-visible, .deb-resume :focus-visible, .prog-chiffres :focus-visible,
+.nav-lien.actif:focus-visible, .auj-creneau.prochain:focus-visible, button.chip.actif:focus-visible, .segment[aria-pressed='true']:focus-visible {
+  outline: 2px solid var(--jaune); outline-offset: 2px;
+}
+
+/* Texte lu par les lecteurs d'écran seulement */
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Partie visée par un lien (#ancre) : elle ne passe pas sous l'en-tête et se signale un instant. */
+.ancre-visee { animation: ancre-visee 2.2s ease-out; }
+@keyframes ancre-visee {
+  0%, 35% { box-shadow: 0 0 0 3px var(--jaune), 0 18px 40px -28px rgba(19, 26, 23, 0.5); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .ancre-visee { animation: none; outline: 3px solid var(--jaune); } }
+
+/* Verdict de l'objectif (la même définition partout) : vert = tenu, or = à accélérer, terracotta = en retard. */
+.badge.atteint, .badge.en_avance, .badge.dans_le_rythme, .badge.dans_les_temps { color: var(--etat-bon); background: var(--etat-bon-fond); }
+.badge.a_accelerer { color: var(--etat-moyen); background: var(--etat-moyen-fond); }
+.badge.en_retard { color: var(--etat-mauvais); background: var(--etat-mauvais-fond); }

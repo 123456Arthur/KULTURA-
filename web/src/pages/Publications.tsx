@@ -51,8 +51,10 @@ export default function Publications() {
     return `/posts?${params.toString()}`;
   }, [page, format, tri, jours]);
 
-  const posts = useDonnees<Publication[]>(chemin);
+  const posts = useDonnees<(Publication & { total_filtre?: number | string })[]>(chemin);
   const donnees = posts.donnees;
+  // Nombre total de publications qui correspondent aux filtres (la liste chargée s'arrête à 2 000).
+  const total = donnees && donnees.length > 0 ? Math.max(donnees.length, Number(donnees[0]?.total_filtre ?? donnees.length) || donnees.length) : 0;
   const [affichees, setAffichees] = useState(PAGE_TAILLE);
   const compteur = useRef<HTMLParagraphElement>(null);
   // Un nouveau filtre repart de la première page de résultats.
@@ -121,7 +123,8 @@ export default function Publications() {
       {donnees && donnees.length > 0 && (
         <>
           <p ref={compteur} tabIndex={-1} className="discret" style={{ margin: '0 0 12px' }} aria-live="polite">
-            {Math.min(affichees, donnees.length).toLocaleString('fr-FR')} sur {donnees.length.toLocaleString('fr-FR')} publication{donnees.length > 1 ? 's' : ''}
+            {Math.min(affichees, donnees.length).toLocaleString('fr-FR')} sur {total.toLocaleString('fr-FR')} publication{total > 1 ? 's' : ''}
+            {total > donnees.length && ` · les ${donnees.length.toLocaleString('fr-FR')} premières selon le tri sont chargées : précisez la période ou la page pour voir les autres`}
           </p>
           <div className="galerie">
             {donnees.slice(0, affichees).map((p) => <CartePhoto key={p.id} p={p} onOuvrir={() => setOuverte(p)} />)}

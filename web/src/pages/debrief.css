@@ -1,0 +1,118 @@
+/* Débrief de la semaine : un résumé sombre, puis une carte par page. */
+.deb { display: grid; gap: 18px; }
+.deb .entete { margin-bottom: 4px; }
+.deb-suite { white-space: nowrap; }
+
+.deb-semaines {
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+  -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent); mask-image: linear-gradient(90deg, #000 92%, transparent);
+}
+.deb-semaines::-webkit-scrollbar { display: none; }
+.deb-semaines .chip { flex: none; white-space: nowrap; }
+
+.deb-resume {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; position: relative; overflow: hidden;
+  background: var(--encre); color: #f1f3ef; border-radius: var(--rayon); box-shadow: var(--ombre);
+}
+.deb-resume::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--livree); }
+.deb-resume div { padding: 18px 20px 14px; }
+.deb-resume div + div { border-left: 1px solid rgba(255, 255, 255, 0.08); }
+.deb-resume dt { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; color: #9aa79f; display: flex; align-items: center; gap: 8px; }
+.deb-resume dt::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #56625c; }
+.deb-resume .v-gagnee dt::before { background: #7fd6a4; }
+.deb-resume .v-moitie dt::before { background: #f0c46d; }
+.deb-resume .v-perdue dt::before { background: #ff9b80; }
+.deb-resume dd { margin: 6px 0 0; font-family: var(--serif); font-size: clamp(1.7rem, 3vw, 2.3rem); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.deb-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+
+.deb-carte {
+  display: grid; gap: 16px; padding: 20px; border-top: 4px solid var(--c1, var(--bleu));
+  animation: arrivee-carte 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.deb-tete { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.deb-tete .avatar { width: 44px; height: 44px; border-radius: 12px; }
+.deb-titre { display: grid; gap: 2px; min-width: 0; }
+.deb-titre h2 { margin: 0; font-size: 1.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deb-titre .lien-discret { font-size: 0.8rem; }
+
+.deb-verdict {
+  font-size: 0.74rem; font-weight: 750; padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+  background: var(--etat-neutre-fond); color: var(--etat-neutre);
+}
+.deb-verdict.v-gagnee, .deb-verdict.v-atteint { background: var(--etat-bon-fond); color: var(--etat-bon); }
+.deb-verdict.v-moitie { background: var(--etat-moyen-fond); color: var(--etat-moyen); }
+.deb-verdict.v-perdue { background: var(--etat-mauvais-fond); color: var(--etat-mauvais); }
+
+.deb-libelle { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--discret); font-weight: 700; }
+.deb-gain { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.deb-chiffre { display: block; font-family: var(--serif); font-size: clamp(2.1rem, 3.6vw, 2.7rem); font-weight: 600; line-height: 1; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.v-gagnee .deb-chiffre, .v-atteint .deb-chiffre { color: var(--etat-bon); }
+.v-perdue .deb-chiffre { color: var(--etat-mauvais); }
+.deb-objectif { text-align: right; }
+.deb-objectif strong { display: block; margin-top: 6px; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+
+.deb-jauge { position: relative; height: 10px; border-radius: 999px; background: var(--etat-neutre-fond); margin-bottom: 14px; }
+.deb-jauge span {
+  position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--etat-neutre);
+  transform-origin: left center; animation: course-remplie 1s cubic-bezier(0.22, 0.8, 0.2, 1) both;
+}
+.v-gagnee .deb-jauge span, .v-atteint .deb-jauge span { background: var(--etat-bon); }
+.v-moitie .deb-jauge span { background: var(--jaune); }
+.v-perdue .deb-jauge span { background: var(--rouge); }
+.deb-jauge small { position: absolute; right: 0; top: 14px; font-size: 0.75rem; color: var(--discret); font-variant-numeric: tabular-nums; }
+
+.deb-histo { display: grid; gap: 8px; }
+.deb-histo ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.deb-histo li { display: grid; gap: 4px; justify-items: center; }
+.deb-barre { position: relative; display: block; width: 100%; height: 38px; border-radius: 6px; background: var(--etat-neutre-fond); overflow: hidden; }
+.deb-barre::after { content: ''; position: absolute; left: 0; right: 0; top: 33.3%; border-top: 1px dashed rgba(23, 32, 28, 0.25); }
+.deb-barre span { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 6px 6px 0 0; background: #c9d1cc; }
+.deb-histo .v-gagnee .deb-barre span, .deb-histo .v-atteint .deb-barre span { background: var(--etat-bon); }
+.deb-histo .v-moitie .deb-barre span { background: var(--jaune); }
+.deb-histo .v-perdue .deb-barre span { background: var(--rouge); }
+.deb-histo small { font-size: 0.68rem; color: var(--discret); font-variant-numeric: tabular-nums; }
+
+.deb-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; border: 1px solid var(--filet); border-radius: 12px; }
+.deb-stats div { padding: 10px 12px; display: grid; gap: 2px; align-content: start; min-width: 0; }
+.deb-stats div + div { border-left: 1px solid var(--filet); }
+.deb-stats dt { font-size: 0.72rem; color: var(--discret); }
+.deb-stats dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.deb-stats small { font-size: 0.7rem; color: var(--discret); line-height: 1.3; }
+.deb-stats .hors dd { color: var(--etat-mauvais); }
+
+.deb-meilleure { display: grid; gap: 10px; }
+.deb-meilleure-corps { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: start; }
+.deb-vignette { width: 96px; height: 96px; border-radius: 12px; overflow: hidden; background: var(--etat-neutre-fond); }
+.deb-vignette img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.deb-vignette .sans-image { width: 100%; height: 100%; display: grid; place-items: center; align-content: center; gap: 4px; font-size: 0.66rem; color: #fff; background: linear-gradient(135deg, var(--c1, var(--bleu)), var(--c2, var(--rouge))); text-align: center; padding: 6px; }
+.deb-vignette .sans-image svg { width: 18px; height: 18px; }
+.deb-meilleure-texte { display: grid; gap: 4px; min-width: 0; }
+.deb-accroche { font-size: 0.92rem; line-height: 1.45; color: var(--texte); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.deb-meta { font-size: 0.8rem; color: var(--texte-2); }
+.deb-meta strong { color: var(--texte); font-variant-numeric: tabular-nums; }
+.deb-meta a { color: var(--bleu); font-weight: 650; }
+
+.deb-note { font-size: 0.78rem; color: var(--discret); line-height: 1.5; max-width: 900px; }
+
+@media (max-width: 1100px) { .deb-grille { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .deb-resume { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deb-resume div:nth-child(3) { border-left: none; }
+  .deb-resume div:nth-child(n + 3) { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .deb-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .deb-stats div:nth-child(4) { border-left: none; }
+  .deb-stats div:nth-child(n + 4) { border-top: 1px solid var(--filet); }
+  .deb-carte { padding: 16px; }
+  .deb-meilleure-corps { grid-template-columns: 76px minmax(0, 1fr); }
+  .deb-vignette { width: 76px; height: 76px; }
+  .deb .entete { align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deb-carte, .deb-jauge span { animation: none; }
+}
+
+.deb-vide {
+  margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 0.86rem; font-weight: 600;
+  background: var(--etat-mauvais-fond); color: var(--etat-mauvais); border-left: 3px solid var(--etat-mauvais);
+}

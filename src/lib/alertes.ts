@@ -4,7 +4,7 @@
 // à chaque ouverture des alertes : une seule synchronisation à la fois, sans doublon.
 import { db, type Requete } from './db';
 import { etatCollecte, joursAvantExpiration, lirePasseReussie } from './sante';
-import { calculerObjectif, dateFr, decimalFr, nombreFr, type Objectif, type PointAbonnes } from './analyse';
+import { calculerObjectif, dateFr, decimalFr, nombreFr, phraseRythme, type Objectif, type PointAbonnes } from './analyse';
 
 /** Une page qui n’a rien publié depuis plus de ce nombre de jours déclenche une alerte. */
 export const JOURS_SILENCE = 7;
@@ -41,9 +41,10 @@ export function publicationForte(taux: number | null, autres: number[]): boolean
   return moyenne > 0 && taux >= SEUIL_FORTE * moyenne;
 }
 
-/** Objectif en retard : même règle que le panneau Expert, seulement si l’historique couvre HISTORIQUE_MIN_JOURS jours. */
+/** Objectif en retard : le verdict « En retard sur le rythme » de Cap 2027 (moins de la moitié du rythme requis, ou échéance
+ *  passée), seulement si l’historique couvre HISTORIQUE_MIN_JOURS jours. « À accélérer » reste affiché sur les écrans, sans alerte. */
 export function objectifEnRetardActif(objectif: Objectif, joursDeReleves: number): boolean {
-  return objectif.enRetard === true && joursDeReleves >= HISTORIQUE_MIN_JOURS;
+  return objectif.verdict === 'en_retard' && joursDeReleves >= HISTORIQUE_MIN_JOURS;
 }
 
 /** Accroche courte d’une publication ; « À compléter » si la légende manque. */
@@ -109,9 +110,9 @@ export function messageObjectif(nom: string, objectif: Objectif): string {
     return `${nom} : la date cible (${echeance}) est dépassée. Il manque ${manque}.`;
   }
   const cible = objectif.cible !== null ? nombreFr(objectif.cible) : 'À compléter';
-  const observe = objectif.rythmeHorsPic !== null ? `${decimalFr(objectif.rythmeHorsPic)} abonnés par jour` : 'À compléter';
-  const requis = objectif.rythmeRequis !== null ? `${decimalFr(objectif.rythmeRequis)} abonnés par jour` : 'À compléter';
-  return `${nom} : au rythme actuel, l’objectif de ${cible} abonnés ne sera pas atteint le ${echeance}. Il manque ${manque}. Rythme observé hors pics : ${observe}. Rythme nécessaire : ${requis}.`;
+  const hebdo = objectif.objectifSemaine;
+  const semaine = hebdo !== null ? ` Objectif de la semaine : +${nombreFr(hebdo)} abonnés.` : '';
+  return `${nom} : au rythme des 30 derniers jours, l’objectif de ${cible} abonnés ne sera pas atteint le ${echeance}. Il manque ${manque}. ${phraseRythme(objectif)}${semaine}`;
 }
 
 export function messagePublicationForte(accroche: string, taux: number, moyenne: number, nbAutres: number, publiee: Date): string {

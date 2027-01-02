@@ -34,13 +34,21 @@ export default function Coach() {
   const [format, setFormat] = useState('');
   const [creneauCle, setCreneauCle] = useState('');
 
-  // Seuls les formats et créneaux avec une mesure réelle comptent dans la note.
+  // Formats classés comme le Programme : par médiane, avec au moins 8 publications mesurées.
   const formats = useMemo(
     () =>
-      d ? d.formats.filter((f) => f.scoreMoyen !== null).sort((a, b) => (b.scoreMoyen ?? 0) - (a.scoreMoyen ?? 0)) : [],
+      d ? d.formats.filter((f) => f.scoreMedian !== null && f.publications >= 8).sort((a, b) => (b.scoreMedian ?? 0) - (a.scoreMedian ?? 0)) : [],
     [d],
   );
-  const meilleurs = useMemo(() => (d ? d.creneaux.meilleurs.map(({ jour, heure }) => ({ jour, heure })) : []), [d]);
+  // Bons créneaux : les heures du Programme de la semaine, tous les jours ; sinon le détail jour et heure de l'analyse.
+  const meilleurs = useMemo(() => {
+    if (!d) return [];
+    const heures = d.programme?.heures ?? [];
+    if (heures.length > 0) {
+      return ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'].flatMap((jour) => heures.map((heure) => ({ jour, heure })));
+    }
+    return d.creneaux.meilleurs.map(({ jour, heure }) => ({ jour, heure }));
+  }, [d]);
   const creneaux = useMemo(
     () =>
       d
@@ -59,7 +67,12 @@ export default function Coach() {
       format: format || null,
       creneau: creneauChoisi ? { jour: creneauChoisi.jour, heure: creneauChoisi.heure } : null,
     },
-    { meilleursCreneaux: meilleurs, formats: formats.map((f) => f.format) },
+    {
+      meilleursCreneaux: meilleurs,
+      formats: formats.map((f) => f.format),
+      // Même règle que le Programme : un format ne se détache qu'avec 20 % d'écart.
+      formatsEnTete: formats.filter((f) => (f.scoreMedian ?? 0) >= (formats[0]?.scoreMedian ?? 0) / 1.2).map((f) => f.format),
+    },
   );
 
   const plan = d
@@ -67,6 +80,7 @@ export default function Coach() {
         objectif: d.objectif,
         meilleursCreneaux: meilleurs,
         formats: formats.map((f) => ({ format: f.format, publications: f.publications })),
+        programme: d.programme ?? null,
         publicationsParJour: d.series.publicationsParJour.map((j) => ({ jour: j.jour, publications: j.publications })),
       })
     : [];

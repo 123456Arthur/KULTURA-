@@ -27,12 +27,26 @@ export type DonneesAgents = {
     dateCible: string | null;
     dateAtteinteHorsPic: string | null;
     enRetard: boolean | null;
+    /** Définition unique du rythme (serveur, rythme.ts). */
+    requisParMois?: number | null;
+    observeParMois?: number | null;
+    rythmeTenu?: number | null;
+    dateAtteinteRythme?: string | null;
+    objectifSemaine?: number | null;
+    /** Verdict de Cap 2027 et abonnés projetés à l'échéance. */
+    verdict?: 'atteint' | 'en_avance' | 'dans_le_rythme' | 'a_accelerer' | 'en_retard' | 'a_completer';
+    projection?: number | null;
   };
   qualite: { publications: number; impressionsConnues: number; videos: number; videosAvecVues: number };
-  formats: { format: string; publications: number; scoreMoyen: number | null }[];
+  formats: { format: string; publications: number; scoreMoyen: number | null; scoreMedian?: number | null }[];
   top: { publication: { texte: string; format: string | null } }[];
   creneaux: { meilleurs: (Creneau & { publications: number; scoreMoyen: number | null })[] };
+  /** Le programme de la semaine : ses heures et ses formats font foi pour les agents. */
+  programme?: { total: number; reels: number; albums: number; photos: number; heures: number[]; abonnesSemaine: number | null } | null;
 };
+
+/** Au moins 8 publications mesurées par format pour comparer, comme le Programme. */
+const N_MIN_FORMAT = 8;
 
 const INDISPO = 'Donnée indisponible';
 const nombre = (n: number) => new Intl.NumberFormat('fr-FR').format(n);
@@ -63,9 +77,11 @@ function agentAbonnes(d: DonneesAgents): Agent {
   }
   const preuves = [
     { libelle: 'Progression', valeur: o.progression === null ? INDISPO : `${decimal(o.progression)} %` },
-    { libelle: 'Rythme nécessaire', valeur: o.rythmeRequis === null ? INDISPO : `${decimal(o.rythmeRequis)} / jour` },
-    { libelle: 'Rythme hors pics', valeur: o.rythmeHorsPic === null ? INDISPO : `${decimal(o.rythmeHorsPic)} / jour` },
+    { libelle: 'Rythme requis', valeur: o.requisParMois === undefined || o.requisParMois === null ? INDISPO : `${parMois(o.requisParMois)} / mois` },
+    { libelle: 'Rythme des 30 jours', valeur: o.observeParMois === undefined || o.observeParMois === null ? INDISPO : `${parMois(o.observeParMois)} / mois` },
+    { libelle: 'Rythme tenu', valeur: o.rythmeTenu === undefined || o.rythmeTenu === null ? INDISPO : `${Math.round(o.rythmeTenu * 100)} %` },
   ];
+  const actionSemaine = o.objectifSemaine === undefined || o.objectifSemaine === null ? null : `Viser +${nombre(o.objectifSemaine)} abonnés cette semaine.`;
   if (o.restant === 0) {
     return {
       ...base,
@@ -79,26 +95,30 @@ function agentAbonnes(d: DonneesAgents): Agent {
     return {
       ...base,
       etat: 'indisponible',
-      constat: 'Rythme hors pics non mesurable pour l’instant.',
+      constat: 'Rythme des 30 derniers jours non mesurable pour l’instant : il faut au moins 14 jours de relevés.',
       action: null,
       preuves,
     };
   }
+  const manque = o.projection != null && o.cible !== null && o.projection < o.cible ? o.cible - o.projection : null;
   if (o.enRetard) {
-    const atteinte = o.dateAtteinteHorsPic ? `vers le ${dateFr(o.dateAtteinteHorsPic)}` : 'à une date non mesurable';
+    const atteinte = o.dateAtteinteRythme ? `vers le ${dateFr(o.dateAtteinteRythme)}` : 'à une date non mesurable';
     return {
       ...base,
-      etat: 'alerte',
-      constat: `Il manque ${nombre(o.restant)} abonnés pour le ${dateFr(o.dateCible)}. Au rythme hors pics, la cible arrive ${atteinte}.`,
-      action: o.rythmeRequis === null ? null : `Viser environ ${nombre(Math.round(o.rythmeRequis * 7))} nouveaux abonnés par semaine.`,
+      // « À accélérer » (entre la moitié et 90 % du rythme requis) : attention ; « En retard » (moins de la moitié) : alerte.
+      etat: o.verdict === 'a_accelerer' ? 'attention' : 'alerte',
+      constat: `${o.verdict === 'a_accelerer' ? 'Rythme à accélérer' : 'En retard sur le rythme'}. Il manque ${nombre(o.restant)} abonnés pour le ${dateFr(o.dateCible)} ; au rythme des 30 derniers jours, la cible arrive ${atteinte}.`,
+      action: actionSemaine,
       preuves,
     };
   }
   return {
     ...base,
-    etat: 'succes',
-    constat: `Au rythme hors pics, l’objectif reste atteignable à temps. Il reste ${nombre(o.restant)} abonnés.`,
-    action: 'Garder le rythme et vérifier chaque semaine.',
+    etat: manque !== null ? 'attention' : 'succes',
+    constat: manque !== null
+      ? `Dans le rythme, de justesse : au rythme des 30 derniers jours, ${nombre(o.projection ?? 0)} abonnés à l’échéance, ${nombre(manque)} de moins que la cible.`
+      : `${o.verdict === 'en_avance' ? 'En avance sur le rythme' : 'Dans le rythme'} des 30 derniers jours. Il reste ${nombre(o.restant)} abonnés.`,
+    action: manque !== null ? actionSemaine : 'Garder le rythme et vérifier chaque semaine.',
     preuves,
   };
 }
@@ -141,48 +161,49 @@ function agentEngagement(d: DonneesAgents): Agent {
   const base = {
     id: 'engagement' as const,
     nom: 'Agent Engagement',
-    mission: 'Compare les formats sur les réactions et commentaires moyens.',
+    mission: 'Compare les formats sur la médiane des réactions et commentaires (au moins 8 publications par format).',
   };
   const mesures = d.formats
-    .flatMap((f): { format: string; publications: number; score: number }[] =>
-      f.scoreMoyen === null || f.publications === 0
-        ? []
-        : [{ format: f.format, publications: f.publications, score: f.scoreMoyen }],
-    )
+    .flatMap((f): { format: string; publications: number; score: number }[] => {
+      const mediane = f.scoreMedian ?? null;
+      return mediane === null || f.publications < N_MIN_FORMAT ? [] : [{ format: f.format, publications: f.publications, score: mediane }];
+    })
     .sort((a, b) => b.score - a.score);
   const meilleur = mesures[0];
+  const mix = d.programme && d.programme.total > 0
+    ? `Cette semaine, le Programme prévoit ${d.programme.reels} Reel(s) en test, ${d.programme.albums} album(s) et ${d.programme.photos} photo(s).`
+    : null;
   if (!meilleur) {
     return {
       ...base,
       etat: 'indisponible',
-      constat: 'Aucun format avec un engagement mesurable.',
-      action: 'Vérifier que la source renvoie les réactions et les commentaires.',
+      constat: `Pas encore ${N_MIN_FORMAT} publications mesurées dans un même format pour comparer.`,
+      action: mix,
       preuves: [],
     };
   }
-  const plusFaible = mesures.length > 1 ? mesures[mesures.length - 1] : undefined;
+  const second = mesures[1];
   const preuves = mesures.slice(0, 3).map((f) => ({
     libelle: `« ${f.format} »`,
-    valeur: `${decimal(f.score)} en moyenne · ${nombre(f.publications)} pub.`,
+    valeur: `médiane ${decimal(f.score)} · ${nombre(f.publications)} pub.`,
   }));
-  if (meilleur.publications < 5) {
+  // Un format « mène » seulement avec un écart net (au moins 20 % au-dessus du suivant), comme la règle du Programme.
+  if (!second || meilleur.score < 1.2 * second.score) {
     return {
       ...base,
-      etat: 'attention',
-      constat: `« ${meilleur.format} » semble en tête, mais l’échantillon est trop petit (${nombre(meilleur.publications)} publication(s)).`,
-      action: 'Publier quelques contenus de plus dans chaque format avant de trancher.',
+      etat: 'succes',
+      constat: second
+        ? `Pas d’écart net entre les formats : « ${meilleur.format} » ${decimal(meilleur.score)}, « ${second.format} » ${decimal(second.score)} (médianes).`
+        : `Un seul format assez mesuré : « ${meilleur.format} », médiane ${decimal(meilleur.score)}.`,
+      action: mix ?? 'Garder le mélange actuel et comparer de nouveau dans deux semaines.',
       preuves,
     };
   }
-  const comparaison =
-    plusFaible && plusFaible.format !== meilleur.format
-      ? ` Le plus faible : « ${plusFaible.format} », ${decimal(plusFaible.score)} en moyenne.`
-      : '';
   return {
     ...base,
     etat: 'succes',
-    constat: `« ${meilleur.format} » mène avec ${decimal(meilleur.score)} réactions et commentaires en moyenne.${comparaison}`,
-    action: `Programmer davantage de « ${meilleur.format} », puis comparer après deux semaines.`,
+    constat: `« ${meilleur.format} » mène : médiane ${decimal(meilleur.score)} réactions et commentaires, contre ${decimal(second.score)} pour « ${second.format} ».`,
+    action: mix ?? `Donner plus de place à « ${meilleur.format} », puis comparer après deux semaines.`,
     preuves,
   };
 }
@@ -246,6 +267,19 @@ function agentPlanning(d: DonneesAgents): Agent {
     mission: 'Repère les jours et les heures qui rapportent le plus.',
   };
   const meilleurs = d.creneaux.meilleurs;
+  if (d.programme && d.programme.heures.length > 0) {
+    return {
+      ...base,
+      etat: 'succes',
+      constat: `Les heures du Programme de la semaine : ${d.programme.heures.map((h) => `${h} h`).join(', ')} (tranches de 3 h les plus fortes de la page sur 90 jours, au moins 8 publications mesurées chacune).`,
+      action: 'Placer les publications importantes (lancement, appel à l’action, sujet fort) sur ces heures, au moins 2 heures entre deux.',
+      // Les cases jour et heure (moyennes sur 3 publications) ne sont pas citées ici : elles contrediraient le Programme.
+      preuves: [
+        { libelle: 'Heures', valeur: d.programme.heures.map((h) => `${h} h`).join(' · ') },
+        { libelle: 'Source', valeur: 'Programme de la semaine : médianes par tranche de 3 h sur 90 jours' },
+      ],
+    };
+  }
   if (meilleurs.length === 0) {
     return {
       ...base,
@@ -258,11 +292,15 @@ function agentPlanning(d: DonneesAgents): Agent {
   return {
     ...base,
     etat: 'succes',
-    constat: `Les créneaux les plus efficaces : ${meilleurs.map(libelleCreneau).join(', ')}.`,
+    constat: `Programme de la semaine pas encore calculé. À titre indicatif, les cases jour et heure les plus fortes (au moins 3 publications chacune) : ${meilleurs.map(libelleCreneau).join(', ')}.`,
     action: 'Réserver ces créneaux aux publications importantes : lancement, appel à l’action, sujet fort.',
     preuves: meilleurs.map((c) => ({
       libelle: libelleCreneau(c),
       valeur: c.scoreMoyen === null ? INDISPO : `${decimal(c.scoreMoyen)} en moyenne · ${nombre(c.publications)} pub.`,
     })),
   };
+}
+
+function parMois(v: number): string {
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${nombre(Math.round(Math.abs(v)))}`;
 }

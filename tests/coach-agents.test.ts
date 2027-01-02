@@ -58,6 +58,12 @@ describe('coach : notation d’un brouillon', () => {
     const avecContexte = evaluerBrouillon({ texte: TEXTE_PARFAIT, format: 'photo' }, { formats: ['photo', 'video'] });
     expect(avecContexte.criteres.find((c) => c.id === 'format')?.obtenu).toBe(15);
     expect(avecContexte.note).toBe(100);
+
+    // Deux formats à moins de 20 % l'un de l'autre : les deux comptent comme le meilleur.
+    const serres = evaluerBrouillon({ texte: TEXTE_PARFAIT, format: 'video' }, { formats: ['photo', 'video'], formatsEnTete: ['photo', 'video'] });
+    expect(serres.criteres.find((c) => c.id === 'format')?.obtenu).toBe(15);
+    const distance = evaluerBrouillon({ texte: TEXTE_PARFAIT, format: 'video' }, { formats: ['photo', 'video'], formatsEnTete: ['photo'] });
+    expect(distance.criteres.find((c) => c.id === 'format')?.obtenu).toBe(8);
   });
 
   it('valorise le créneau seulement s’il figure parmi les meilleurs', () => {
@@ -86,13 +92,25 @@ describe('plan de la semaine', () => {
     expect(plan.every((e) => e.etat === 'a_completer')).toBe(true);
   });
 
-  it('chiffre le rythme hebdomadaire quand l’objectif est en retard', () => {
+  it('chiffre l’objectif de la semaine quand l’objectif est en retard (le même que le Programme)', () => {
     const plan = planDeLaSemaine({
       ...PLAN_VIDE,
-      objectif: { actuel: 100, restant: 900, rythmeRequis: 10, rythmeHorsPic: 5, enRetard: true, dateCible: '2027-01-31' },
+      objectif: {
+        actuel: 100, restant: 900, rythmeRequis: 10, rythmeHorsPic: 5, enRetard: true, dateCible: '2027-01-31',
+        requisParMois: 300, observeParMois: 75, rythmeTenu: 0.25, objectifSemaine: 70,
+      },
     });
-    expect(plan[0]?.titre).toContain('70');
+    expect(plan[0]?.titre).toContain('+70');
+    expect(plan[0]?.detail).toContain('25 % du rythme requis');
     expect(plan[0]?.etat).toBe('a_faire');
+  });
+
+  it('dit « À compléter » quand l’objectif de la semaine n’est pas calculable', () => {
+    const plan = planDeLaSemaine({
+      ...PLAN_VIDE,
+      objectif: { actuel: 100, restant: 900, rythmeRequis: 10, rythmeHorsPic: null, enRetard: null, dateCible: '2027-01-31', objectifSemaine: null },
+    });
+    expect(plan[0]?.titre).toBe('Objectif de la semaine : À compléter');
   });
 });
 
@@ -115,22 +133,45 @@ describe('agents IA', () => {
         dateCible: '2027-01-31',
         dateAtteinteHorsPic: '2027-06-01',
         enRetard: true,
+        requisParMois: 300,
+        observeParMois: 75,
+        rythmeTenu: 0.25,
+        dateAtteinteRythme: '2027-09-01',
+        objectifSemaine: 70,
       },
     });
     const abonnes = agents.find((a) => a.id === 'abonnes');
     expect(abonnes?.etat).toBe('alerte');
-    expect(abonnes?.action).toContain('70');
+    expect(abonnes?.action).toContain('+70');
+    expect(abonnes?.constat).toContain('01/09/2027');
   });
 
-  it('jugent réussi un format mesuré sur assez de publications', () => {
+  it('jugent un format sur sa médiane, avec au moins 8 publications, et citent le mélange du Programme', () => {
     const agents = construireAgents({
       ...AGENTS_VIDES,
       formats: [
-        { format: 'photo', publications: 6, scoreMoyen: 30 },
-        { format: 'video', publications: 6, scoreMoyen: 10 },
+        { format: 'photo', publications: 12, scoreMoyen: 30, scoreMedian: 24 },
+        { format: 'video', publications: 9, scoreMoyen: 40, scoreMedian: 10 },
+      ],
+      programme: { total: 21, reels: 2, albums: 2, photos: 17, heures: [10, 13, 16], abonnesSemaine: 80 },
+    });
+    const engagement = agents.find((a) => a.id === 'engagement');
+    expect(engagement?.etat).toBe('succes');
+    expect(engagement?.constat).toContain('« photo » mène');
+    expect(engagement?.action).toContain('2 Reel(s)');
+    const planning = agents.find((a) => a.id === 'planning');
+    expect(planning?.constat).toContain('10 h, 13 h, 16 h');
+  });
+
+  it('ne tranchent pas sur moins de 8 publications mesurées par format', () => {
+    const agents = construireAgents({
+      ...AGENTS_VIDES,
+      formats: [
+        { format: 'photo', publications: 6, scoreMoyen: 30, scoreMedian: 30 },
+        { format: 'video', publications: 6, scoreMoyen: 10, scoreMedian: 10 },
       ],
     });
-    expect(agents.find((a) => a.id === 'engagement')?.etat).toBe('succes');
+    expect(agents.find((a) => a.id === 'engagement')?.etat).toBe('indisponible');
   });
 
   it('demandent un appel à l’action quand les légendes n’en contiennent pas', () => {

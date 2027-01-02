@@ -48,6 +48,8 @@
 
 /* Fiche d'une page */
 .cap-fiche { display: grid; gap: 22px; border-top: 4px solid var(--c1, var(--bleu)); scroll-margin-top: 18px; }
+/* Sur téléphone et tablette, l'en-tête reste collé en haut : la fiche visée s'arrête dessous. */
+@media (max-width: 1023px) { .cap-fiche { scroll-margin-top: 84px; } }
 .cap-fiche-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
 .cap-fiche-tete h2 { font-size: 1.55rem; margin-bottom: 4px; }
 .cap-fiche h3 {
@@ -151,26 +153,6 @@
   .cap-fiche-tete { flex-direction: column; }
 }
 
-/* Bandeau du tableau de bord */
-.bandeau-cap {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px;
-  padding: 16px 20px; border-radius: var(--rayon); background: #131a17; color: #f1f3ef;
-  box-shadow: var(--ombre); position: relative; overflow: hidden; transition: transform 0.18s ease;
-}
-.bandeau-cap::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--livree); }
-.bandeau-cap:hover, .bandeau-cap:focus-visible { transform: translateY(-1px); }
-.bandeau-cap:focus-visible { outline: 2px solid var(--jaune); outline-offset: 3px; }
-.bandeau-cap-icone { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(224, 168, 63, 0.16); color: var(--jaune); }
-.bandeau-cap-icone svg { width: 20px; height: 20px; }
-.bandeau-cap-texte { display: grid; gap: 3px; font-size: 0.9rem; color: #d6ddd8; }
-.bandeau-cap-texte strong { font-family: var(--serif); font-size: 1.15rem; color: #fff; font-weight: 600; }
-.bandeau-cap-priorite { color: #ffb9a6; }
-.bandeau-cap-lien { font-weight: 700; color: var(--jaune); white-space: nowrap; }
-@media (max-width: 600px) {
-  .bandeau-cap { grid-template-columns: auto 1fr; }
-  .bandeau-cap-lien { grid-column: 2; }
-}
-@media (prefers-reduced-motion: reduce) { .bandeau-cap { transition: none; } }
 .cap-fiche-actions { display: grid; justify-items: end; gap: 8px; }
 .cap-lien-programme { font-size: 0.84rem; font-weight: 700; color: var(--bleu); white-space: nowrap; }
 .cap-lien-programme:hover { text-decoration: underline; }

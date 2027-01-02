@@ -5,12 +5,17 @@ import { A_COMPLETER, INDISPONIBLE, dateLocale, nombre, pourcentage, tauxEng } f
 import { estEnAttente, libelleManquant } from '../lib/mesure';
 import { useCompteur } from '../lib/compteur';
 import type { PageCarte } from '../CartePage';
-import { Avatar, Chargement, Erreur, Photo, Statut, Vide, depuisJours, useDonnees } from '../ui';
-import { BandeauCap } from './BandeauCap';
-import './cap2027.css';
-import { LIBELLES } from '../lib/alertes-libelles';
+import { Chargement, Erreur, Photo, Vide, depuisJours, useDonnees } from '../ui';
+import { Aujourdhui, TourMuret, VERDICT_CAP, classerMuret, rythmeTenu, texteRythme, type Muret } from './Muret';
+import { LIBELLES, pointsAttention } from '../lib/alertes-libelles';
 
 type Periode = 7 | 30 | 90;
+
+/** Alertes urgentes : affichées d'abord parmi les points d'attention du tableau de bord. */
+const ALERTES_URGENTES = new Set(['erreur_permission', 'collecte_echouee', 'collecte_arretee', 'base_expiration', 'base_pleine']);
+
+/** Le chiffre clé d'un constat : sa première proposition (« 9,9 en moyenne »). */
+const chiffreCle = (constat: string) => constat.split(/\s\(|, dont|\. /)[0]?.replace(/\.$/, '').trim() ?? constat;
 
 type LigneGlobale = {
   code: string;
@@ -63,10 +68,10 @@ type Alerte = {
   statut: string;
   created_at: string;
   page_code: string | null;
+  page_nom?: string | null;
 };
 
 /** Les « publications fortes » sont des informations : elles figurent dans le classement, pas dans les points d’attention. */
-const TYPES_SANS_ATTENTION = new Set(['publication_forte']);
 
 function engagementTexte(v: number | string | null | undefined): string {
   return v === null || v === undefined ? INDISPONIBLE : tauxEng(v);
@@ -119,8 +124,7 @@ function CarteChiffre({ libelle, valeur, brut, detail, teinte, progression }: {
 
 function CartePublication({ p, maintenant }: { p: Publication; maintenant: number }) {
   const attente = mesureEnAttente(p, maintenant);
-  const manquant = attente ? A_COMPLETER : INDISPONIBLE;
-  const stat = (v: number | null) => (v === null ? manquant : nombre(v));
+  const stat = (v: number | null) => (v === null ? INDISPONIBLE : nombre(v));
   const photo = p.a_photo ? `/api/medias/posts/${p.id}` : null;
   const contenu = (
     <>
@@ -131,12 +135,15 @@ function CartePublication({ p, maintenant }: { p: Publication; maintenant: numbe
           <span className="tag">{p.format ?? A_COMPLETER}</span>
         </div>
         <span className="tb-pub-date">{dateLocale(p.published_at)}</span>
-        <p className="tb-pub-texte">{p.caption?.trim() ? p.caption : A_COMPLETER}</p>
-        <div className="tb-pub-stats">
-          <span title="Réactions"><Heart aria-hidden="true" /> {stat(p.likes)}</span>
-          <span title="Commentaires"><MessageCircle aria-hidden="true" /> {stat(p.comments)}</span>
-          <span title="Partages"><Share2 aria-hidden="true" /> {stat(p.shares)}</span>
-        </div>
+        <p className={`tb-pub-texte${p.caption?.trim() ? '' : ' sans-texte'}`}>{p.caption?.trim() ? p.caption : 'Publication sans texte'}</p>
+        {/* Pas encore mesurée : un seul repère (la date de mesure), plutôt que trois chiffres vides. */}
+        {!attente && (
+          <div className="tb-pub-stats">
+            <span title="Réactions"><Heart aria-hidden="true" /> {stat(p.likes)}</span>
+            <span title="Commentaires"><MessageCircle aria-hidden="true" /> {stat(p.comments)}</span>
+            <span title="Partages"><Share2 aria-hidden="true" /> {stat(p.shares)}</span>
+          </div>
+        )}
         {attente
           ? <span className="tb-pub-attente">{attente}</span>
           : <span className="tb-pub-taux">Engagement <strong>{engagementTexte(p.engagement_rate)}</strong></span>}
@@ -179,6 +186,7 @@ export default function Global() {
   const recentes = useDonnees<Publication[]>('/posts?limite=8');
   const tops = useDonnees<Top[]>('/posts/top');
   const alertes = useDonnees<Alerte[]>('/alerts');
+  const muret = useDonnees<Muret>('/muret');
 
   const maintenant = Date.now();
   const erreur = global.erreur ?? pagesRes.erreur;
@@ -186,7 +194,6 @@ export default function Global() {
   const liste = pagesRes.donnees;
   const parCode = new Map((global.donnees?.pages ?? []).map((g) => [g.code, g] as const));
 
-  const lignes = [...(liste ?? [])].sort((a, b) => (b.progression ?? -1) - (a.progression ?? -1));
   const cibleAvecDonnees = (liste ?? [])
     .filter((p) => p.followers_actuels !== null)
     .reduce((s, p) => s + p.followers_cibles, 0);
@@ -197,54 +204,96 @@ export default function Global() {
   const capturees = (global.donnees?.pages ?? []).reduce((s, g) => s + Number(g.captures), 0);
   const aMesurer = totaux ? Math.max(0, totaux.publications - capturees) : null;
 
-  const alertesOuvertes = (alertes.donnees ?? [])
-    .filter((a) => a.statut !== 'resolue' && !TYPES_SANS_ATTENTION.has(a.type));
+  const alertesOuvertes = pointsAttention(alertes.donnees ?? []);
   const collecteEnRetard = (alertes.donnees ?? []).some((a) => a.type === 'collecte_arretee');
   const derniere = recentes.donnees?.[0]?.published_at ?? null;
-  const titre = liste ? `Tes ${liste.length} pages, à égalité` : 'Tes pages, à égalité';
+  const pagesMuret = muret.donnees?.pages ?? [];
+  const dansLeRythme = pagesMuret.filter((p) => ['atteint', 'en_avance', 'dans_le_rythme'].includes(p.verdict)).length;
+  const titre = pagesMuret.length > 0
+    ? `${dansLeRythme} page${dansLeRythme > 1 ? 's' : ''} sur ${pagesMuret.length} ${dansLeRythme > 1 ? 'tiennent' : 'tient'} le rythme de 2027`
+    : 'Tableau de bord';
+  // Priorité : la page qui tient la plus petite part de son rythme requis.
+  const enQueue = classerMuret(pagesMuret).filter((p) => rythmeTenu(p) !== null && p.verdict !== 'atteint').at(-1) ?? null;
+  const rythmeQueue = enQueue ? rythmeTenu(enQueue) : null;
+  // Pages qui perdent des abonnés sur 7 jours : le rythme sur 30 jours peut masquer un retournement récent.
+  const enBaisse = pagesMuret
+    .filter((p) => p.gain7 !== null && p.gain7 < 0)
+    .sort((a, b) => (a.gain7 ?? 0) - (b.gain7 ?? 0));
+  const dateDuJour = muret.donnees
+    ? new Date(`${muret.donnees.aujourdHui}T00:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+    : null;
 
   return (
     <div className="tb">
-      <header className="tb-hero">
-        <div className="tb-hero-haut">
-          <div className="tb-hero-texte">
-            <p className="tb-eyebrow">Tableau de bord</p>
-            <h1 className="tb-titre">{titre}</h1>
-            <p className="tb-sous">Comparaison par progression vers l’objectif et taux d’engagement, jamais par chiffres bruts seuls.</p>
-          </div>
-          <div className="filtres" role="group" aria-label="Période">
-            {([7, 30, 90] as Periode[]).map((j) => (
-              <button key={j} type="button" className={`chip${jours === j ? ' actif' : ''}`} aria-pressed={jours === j} onClick={() => setJours(j)}>
-                {j} derniers jours
-              </button>
+      <header className="mur-tete">
+        <p className="eyebrow">Tableau de bord{dateDuJour ? ` · ${dateDuJour}` : ''}</p>
+        <h1>{titre}</h1>
+        {enQueue && rythmeQueue !== null && rythmeQueue < 0.9 && (
+          <p className="mur-sous">
+            Priorité : <strong>{enQueue.nom}</strong>, {texteRythme(rythmeQueue)} du rythme requis ({VERDICT_CAP[enQueue.verdict].toLowerCase()})
+            {enQueue.priorite ? ` — ${enQueue.priorite.toLowerCase()}${enQueue.prioriteDetail ? ` : ${chiffreCle(enQueue.prioriteDetail)}` : ''}.` : '.'}
+          </p>
+        )}
+        {enBaisse.length > 0 && (
+          <p className="mur-sous mur-baisse">
+            <strong>{enBaisse.length === 1 ? '1 page perd des abonnés' : `${enBaisse.length} pages perdent des abonnés`} sur 7 jours</strong>
+            {' : '}
+            {enBaisse.map((p, i) => (
+              <span key={p.code}>
+                {i > 0 && ', '}
+                <Link to={`/cap#cap-${p.code}`}>{p.nom}</Link> (−{nombre(Math.abs(p.gain7 ?? 0))})
+              </span>
             ))}
+            . D’après les relevés quotidiens d’abonnés.
+          </p>
+        )}
+        <div className="mur-tete-bas">
+          <div className="tb-pastilles">
+            {alertes.donnees && (
+              <span className={`tb-pastille statut${collecteEnRetard ? ' alerte' : ''}`}>
+                {collecteEnRetard ? 'Collecte en retard' : 'Collecte à jour'}
+              </span>
+            )}
+            {derniere && (
+              <span className="tb-pastille"><Clock aria-hidden="true" /> Dernière publication : {dateLocale(derniere)}</span>
+            )}
+            {alertesOuvertes.length > 0 && (
+              <Link to="/alertes" className="tb-pastille alerte">
+                {alertesOuvertes.length} point{alertesOuvertes.length > 1 ? 's' : ''} d’attention
+              </Link>
+            )}
           </div>
-        </div>
-        <div className="tb-pastilles">
-          {alertes.donnees && (
-            <span className={`tb-pastille statut${collecteEnRetard ? ' alerte' : ''}`}>
-              {collecteEnRetard ? 'Collecte en retard' : 'Collecte à jour'}
-            </span>
-          )}
-          {derniere && (
-            <span className="tb-pastille"><Clock aria-hidden="true" /> Dernière publication : {dateLocale(derniere)}</span>
-          )}
-          {alertesOuvertes.length > 0 && (
-            <Link to="/alertes" className="tb-pastille alerte">
-              {alertesOuvertes.length} point{alertesOuvertes.length > 1 ? 's' : ''} d’attention
-            </Link>
-          )}
         </div>
       </header>
 
-      <BandeauCap />
+      {muret.erreur && <Erreur texte={muret.erreur} />}
+      {!muret.donnees && !muret.erreur && <Chargement n={2} />}
+      {muret.donnees && muret.donnees.pages.length > 0 && (
+        <>
+          <TourMuret pages={muret.donnees.pages} resume={parCode} periode={jours} />
+          <Aujourdhui muret={muret.donnees} />
+        </>
+      )}
 
       {erreur && <Erreur texte={erreur} />}
       {(!totaux || !liste) && !erreur && <Chargement n={4} />}
 
       {totaux && liste && (
         <>
-          <section className="tb-kpis" aria-label="Chiffres clés">
+          <div className="tb-section-tete tb-periode">
+            <div>
+              <h2 id="tb-chiffres">Les chiffres des {jours} derniers jours</h2>
+              <p>Toutes pages. La période change aussi l’engagement et la note de la course ci-dessus.</p>
+            </div>
+            <div className="filtres" role="group" aria-label="Période des chiffres">
+              {([7, 30, 90] as Periode[]).map((j) => (
+                <button key={j} type="button" className={`chip${jours === j ? ' actif' : ''}`} aria-pressed={jours === j} onClick={() => setJours(j)}>
+                  {j} jours
+                </button>
+              ))}
+            </div>
+          </div>
+          <section className="tb-kpis" aria-labelledby="tb-chiffres">
             <CarteChiffre
               libelle="Abonnés"
               valeur={totaux.abonnes === null ? null : nombre(totaux.abonnes)}
@@ -257,7 +306,7 @@ export default function Global() {
               libelle="Publications"
               valeur={nombre(totaux.publications)}
               brut={totaux.publications}
-              detail={`Sur les ${jours} derniers jours`}
+              detail={`Sur les ${jours} derniers jours, toutes pages`}
               teinte="rouge"
             />
             <CarteChiffre
@@ -267,66 +316,12 @@ export default function Global() {
               teinte="or"
             />
             <CarteChiffre
-              libelle="À mesurer"
+              libelle="En attente de mesure"
               valeur={aMesurer === null ? null : nombre(aMesurer)}
               brut={aMesurer}
-              detail="Mesurées automatiquement 36 h après publication"
+              detail="Publications mesurées automatiquement 36 h après leur parution"
               teinte="vert"
             />
-          </section>
-
-          <section className="tb-bloc" aria-labelledby="tb-classement">
-            <div className="tb-section-tete">
-              <div>
-                <h2 id="tb-classement">Classement des pages</h2>
-                <p>Classées par progression vers l’objectif. Chaque ligne ouvre la fiche de la page.</p>
-              </div>
-            </div>
-            {lignes.length === 0 ? (
-              <Vide titre="Aucune page configurée">Les pages apparaîtront ici dès qu’elles sont ajoutées dans Réglages.</Vide>
-            ) : (
-              <ol className="tb-classement">
-                {lignes.map((p, i) => {
-                  const g = parCode.get(p.code);
-                  return (
-                    <li key={p.code}>
-                      <Link to={`/pages/${p.code}`} className="tb-ligne">
-                        <span className="tb-rang">{String(i + 1).padStart(2, '0')}</span>
-                        <Avatar code={p.code} nom={p.nom} src={p.a_photo_profil ? `/api/medias/pages/${p.code}/profil` : null} />
-                        <span className="tb-nom">
-                          <strong>{p.nom}</strong>
-                          <small>{p.domaine ?? A_COMPLETER}</small>
-                        </span>
-                        <span className="tb-progres">
-                          {p.followers_actuels === null ? (
-                            <>
-                              <span className="tb-attente">{p.acces_configure ? 'Premier relevé en attente' : 'En attente d’accès'}</span>
-                              <span className="tb-chiffres">
-                                <span>Objectif</span>
-                                <span>{nombre(p.followers_cibles)} abonnés</span>
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <Piste valeur={p.progression} libelle={p.nom} />
-                              <span className="tb-chiffres">
-                                <span>{p.progression == null ? A_COMPLETER : pourcentage(p.progression)}</span>
-                                <span>{p.followers_actuels == null ? A_COMPLETER : nombre(p.followers_actuels)} / {nombre(p.followers_cibles)}</span>
-                              </span>
-                            </>
-                          )}
-                        </span>
-                        <span className="tb-metriques">
-                          <span><small>Engagement</small><strong className={g?.engagement == null ? 'indisponible' : undefined}>{g?.engagement == null ? A_COMPLETER : tauxEng(g.engagement)}</strong></span>
-                          <span><small>Score</small><strong className={g?.score == null ? 'indisponible' : undefined}>{g?.score == null ? A_COMPLETER : `${g.score}/100`}</strong></span>
-                        </span>
-                        <Statut valeur={p.statut_objectif} />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
           </section>
 
           <section className="tb-bloc" aria-labelledby="tb-recentes">
@@ -384,11 +379,11 @@ export default function Global() {
             )}
             {alertesOuvertes.length > 0 && (
               <ul className="tb-attention">
-                {alertesOuvertes.slice(0, 4).map((a) => (
-                  <li key={a.id} className={['erreur_permission', 'collecte_echouee', 'collecte_arretee', 'base_expiration', 'base_pleine'].includes(a.type) ? 'haute' : ''}>
+                {[...alertesOuvertes].sort((x, y) => Number(ALERTES_URGENTES.has(y.type)) - Number(ALERTES_URGENTES.has(x.type))).slice(0, 4).map((a) => (
+                  <li key={a.id} className={ALERTES_URGENTES.has(a.type) ? 'haute' : ''}>
                     <AlertTriangle aria-hidden="true" />
                     <div>
-                      <strong>{LIBELLES[a.type] ?? a.type}{a.page_code ? ` · ${a.page_code}` : ''}</strong>
+                      <strong>{LIBELLES[a.type] ?? a.type}{a.page_nom ?? a.page_code ? ` · ${a.page_nom ?? a.page_code}` : ''}</strong>
                       <span>{a.message}</span>
                     </div>
                   </li>

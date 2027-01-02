@@ -18,6 +18,7 @@ function useEtroit(): boolean {
 import { Link } from 'react-router-dom';
 import { A_COMPLETER } from '../api';
 import { Chargement, Entete, Erreur, Vide, palette, useDonnees } from '../ui';
+import { useAncre } from '../lib/ancre';
 import './cap2027.css';
 
 type Point = { jour: string; abonnes: number };
@@ -58,6 +59,8 @@ const NIVEAU: Record<Levier['niveau'], string> = { alerte: 'Priorité', attentio
 
 const fmt = (v: number, d = 0) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pctTexte = (v: number | null, d = 1) => (v === null ? A_COMPLETER : `${fmt(v * 100, d)} %`);
+/** Abonnés par mois, avec leur signe : « +359 », « −12 ». */
+const parMois = (v: number | null) => (v === null ? A_COMPLETER : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.round(Math.abs(v)))}`);
 const moisCourt = (jour: string) => new Date(`${jour}T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dateFr = (jour: string | null) => (jour ? new Date(`${jour}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : A_COMPLETER);
 const ratio = (p: Plan) => (p.objectif.requis && p.objectif.observe !== null ? p.objectif.observe / p.objectif.requis : null);
@@ -66,11 +69,13 @@ const ratio = (p: Plan) => (p.objectif.requis && p.objectif.observe !== null ? p
 function tenuTexte(p: Plan): string {
   if (p.objectif.verdict === 'atteint') return 'Atteint';
   const r = ratio(p);
-  return r === null ? '—' : `${fmt(Math.max(0, r) * 100)} %`;
+  // Une page qui perd des abonnés a un rythme négatif : on l'affiche tel quel, jamais 0 %.
+  return r === null ? A_COMPLETER : `${r < 0 ? '−' : ''}${fmt(Math.abs(r) * 100)} %`;
 }
 
 export default function Cap2027() {
   const { donnees, erreur } = useDonnees<Reponse>('/objectifs');
+  useAncre(Boolean(donnees));
   const classes = useMemo(() => {
     if (!donnees) return [];
     return [...donnees.plans].sort((a, b) => {
@@ -88,7 +93,7 @@ export default function Cap2027() {
       <Entete
         eyebrow="Cap 2027"
         titre="Le rythme à tenir jusqu’à l’objectif"
-        sous="Pour chaque page : la croissance mensuelle qu’il faut pour atteindre la cible à l’échéance, la croissance réelle des 30 derniers jours, et ce qui la freine. Les pages sont classées par la part du rythme requis qu’elles tiennent, pas par leur taille."
+        sous="Pour chaque page : les abonnés à gagner chaque mois pour atteindre la cible à l’échéance (le même nombre chaque mois), ceux gagnés ces 30 derniers jours, et ce qui freine. Les pages sont classées par la part du rythme requis qu’elles tiennent, pas par leur taille."
       />
       {erreur && <Erreur texte={erreur} />}
       {!donnees && !erreur && <Chargement n={3} />}
@@ -109,8 +114,8 @@ export default function Cap2027() {
                     <a href={`#cap-${p.code}`} className="cap-tour-ligne">
                       <span className="cap-pos">{i + 1}</span>
                       <span className="cap-nom"><i aria-hidden="true" />{p.nom}</span>
-                      <span className="cap-chiffre">{pctTexte(p.objectif.requis)}</span>
-                      <span className="cap-chiffre">{pctTexte(p.objectif.observe)}</span>
+                      <span className="cap-chiffre">{parMois(p.objectif.requis)}</span>
+                      <span className="cap-chiffre">{parMois(p.objectif.observe)}</span>
                       <span className={`cap-ecart ${sens}`}>{tenuTexte(p)}</span>
                       <span className={`cap-verdict v-${p.objectif.verdict} cap-col-verdict`}>{VERDICT[p.objectif.verdict]}</span>
                     </a>
@@ -119,7 +124,7 @@ export default function Cap2027() {
               })}
             </ol>
             <p className="cap-tour-note">
-              Rythme tenu = croissance réelle divisée par la croissance requise : 100 % veut dire exactement dans le rythme pour atteindre la cible à l’échéance. Rythme réel calculé sur les relevés d’abonnés des 30 derniers jours (14 jours au minimum).
+              Rythme tenu = abonnés gagnés par mois ces 30 derniers jours, divisés par les abonnés à gagner chaque mois : 100 % veut dire exactement dans le rythme pour atteindre la cible à l’échéance, sans repousser l’effort à la fin. Rythme réel calculé sur les relevés d’abonnés des 30 derniers jours (14 jours au minimum).
             </p>
           </section>
 
@@ -156,8 +161,8 @@ function FichePage({ plan: p, aujourdHui }: { plan: Plan; aujourdHui: string }) 
 
       <div className="cap-chiffres">
         <Chiffre libelle="Abonnés" valeur={o.actuel === null ? A_COMPLETER : fmt(o.actuel)} detail={o.cible !== null ? `cible ${fmt(o.cible)}` : A_COMPLETER} />
-        <Chiffre libelle="Requis par mois" valeur={pctTexte(o.requis)} detail={o.gainMensuelRequis !== null ? `≈ ${fmt(o.gainMensuelRequis)} abonnés nets` : undefined} />
-        <Chiffre libelle="Réel par mois" valeur={pctTexte(o.observe)} detail={o.observe !== null ? `sur ${o.joursObserves} jours` : 'il faut 14 jours de relevés'} />
+        <Chiffre libelle="Requis par mois" valeur={parMois(o.requis)} detail={o.requis !== null ? 'abonnés nets, le même nombre chaque mois' : 'échéance ou cible à compléter'} />
+        <Chiffre libelle="Réel par mois" valeur={parMois(o.observe)} detail={o.observe !== null ? `abonnés nets, sur ${o.joursObserves} jours` : 'il faut 14 jours de relevés'} />
         <Chiffre
           libelle={`Projection au ${dateFr(o.dateCible)}`}
           valeur={o.projection === null ? A_COMPLETER : fmt(o.projection)}

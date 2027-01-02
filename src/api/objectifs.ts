@@ -9,18 +9,29 @@ import {
 } from '../lib/plan-croissance';
 
 import { premiereLigne } from '../lib/atelier';
-import { construireProgramme } from '../lib/programme-semaine';
+import { VERSION_PROGRAMME, construireProgramme, lundiAProgrammer } from '../lib/programme-semaine';
+import { ajouterJours } from '../lib/analyse';
+import { fixerProgramme, lireProgrammeFixe } from '../lib/programme-fixe';
+import { objectifDeLaSemaine } from '../lib/rythme';
+import { creerCacheExport } from '../lib/export-cache';
+import { lundiDe } from '../lib/debrief';
 import type { CapExport, ProgrammeExport } from '../lib/export-donnees';
 
 const FUSEAU = 'Indian/Antananarivo';
 
 type Exiger = (req: any, reply: any, minimum: 'lecteur' | 'editeur' | 'administrateur') => any;
 
-export async function chargerPlans() {
+export type PageContexte = {
+  id: string; code: string; nom: string; followers_cibles: number | null; date_cible: string | null; a_photo_profil: boolean;
+};
+
+/** Tout ce que le Cap, le programme, le débrief et le tableau de bord partagent : pages, relevés par jour, plans. */
+export async function chargerContexte() {
   const aujourdHui = (await db().query<{ j: string }>(`SELECT to_char(now() AT TIME ZONE $1, 'YYYY-MM-DD') AS j`, [FUSEAU])).rows[0]?.j as string;
-  const { rows: pages } = await db().query<{ id: string; code: string; nom: string; followers_cibles: number | null; date_cible: string | null }>(
-    `SELECT id, code, nom, followers_cibles, to_char(date_cible, 'YYYY-MM-DD') AS date_cible
-       FROM pages WHERE lower(code) <> 'btc' AND lower(nom) NOT LIKE 'btc%' ORDER BY nom`,
+  const { rows: pages } = await db().query<PageContexte>(
+    `SELECT p.id, p.code, p.nom, p.followers_cibles, to_char(p.date_cible, 'YYYY-MM-DD') AS date_cible,
+            EXISTS (SELECT 1 FROM medias m WHERE m.page_id = p.id AND m.kind = 'profil') AS a_photo_profil
+       FROM pages p WHERE lower(p.code) <> 'btc' AND lower(p.nom) NOT LIKE 'btc%' ORDER BY p.nom`,
   );
   const ids = pages.map((p) => p.id);
 
@@ -81,7 +92,22 @@ export async function chargerPlans() {
       trajectoire: trajectoire(series.get(page.id) ?? [], objectif, aujourdHui),
     };
   });
-  return { aujourdHui, plans };
+  return { aujourdHui, plans, pages, series };
+}
+
+const cacheVerdicts = creerCacheExport<Map<string, string>>(5 * 60_000);
+
+/** Verdict de l'objectif de chaque page (code → verdict), gardé 5 minutes : le statut affiché par la liste des pages et la fiche. */
+export async function verdictsDesPages(): Promise<Map<string, string>> {
+  return cacheVerdicts.obtenir('verdicts', async () => {
+    const { plans } = await chargerPlans();
+    return new Map(plans.map((p) => [p.code, p.objectif.verdict as string]));
+  });
+}
+
+export async function chargerPlans() {
+  const { aujourdHui, plans, series } = await chargerContexte();
+  return { aujourdHui, plans, series };
 }
 
 /** Mesure retenue d'une publication : la capture à 36 h, sinon l'import. */
@@ -91,18 +117,47 @@ const MESURE = `JOIN LATERAL (
      ORDER BY (ms.type_capture = 'J+36h') DESC, ms.captured_at DESC LIMIT 1
   ) m ON true`;
 
+/** Semaine d'un programme : « courante » (lundi de cette semaine), « prochaine » (lundi suivant),
+ *  ou « a_programmer » (le lundi, c'est cette semaine ; les autres jours, la suivante). */
+export type SemaineProgramme = 'courante' | 'prochaine' | 'a_programmer';
+
+/** Semaine ouverte par défaut à l'écran Programme : celle en cours, sauf le dimanche (la suivante). */
+export function semaineAffichee(aujourdHui: string): SemaineProgramme {
+  return new Date(`${aujourdHui}T00:00:00Z`).getUTCDay() === 0 ? 'prochaine' : 'courante';
+}
+
+export function lundiDuProgramme(aujourdHui: string, semaine: SemaineProgramme): string {
+  if (semaine === 'courante') return lundiDe(aujourdHui);
+  if (semaine === 'prochaine') return ajouterJours(lundiDe(aujourdHui), 7);
+  return lundiAProgrammer(aujourdHui);
+}
+
 /** Programme de la semaine d'une page, calculé sur ses propres résultats. Null si la page n'existe pas (ou BTC). */
-export async function chargerProgramme(code: string, precharge?: Awaited<ReturnType<typeof chargerPlans>>) {
+export async function chargerProgramme(
+  code: string,
+  precharge?: Awaited<ReturnType<typeof chargerPlans>>,
+  semaine: SemaineProgramme = 'a_programmer',
+) {
   if (code.trim().toLowerCase() === 'btc') return null;
-  const { aujourdHui, plans } = precharge ?? await chargerPlans();
+  const { aujourdHui, plans, series } = precharge ?? await chargerPlans();
   const plan = plans.find((p) => p.code === code);
   if (!plan) return null;
   const page = (await db().query<{ id: string }>(`SELECT id FROM pages WHERE code = $1`, [code])).rows[0];
   if (!page) return null;
+  const lundi = lundiDuProgramme(aujourdHui, semaine);
+  const entete = { page: { code: plan.code, nom: plan.nom }, verdict: plan.objectif.verdict, aujourdHui, semaine };
+  // Une semaine commencée se fixe à son premier calcul : le plan copié le lundi reste vrai jusqu'au dimanche.
+  // Une semaine à venir reste un aperçu, recalculé à chaque fois, jusqu'à son lundi.
+  const commencee = lundi <= aujourdHui;
+  if (commencee) {
+    const fixe = await lireProgrammeFixe<ReturnType<typeof construireProgramme>>(page.id, lundi, VERSION_PROGRAMME);
+    if (fixe) return { ...entete, fixe: true, calculeLe: fixe.calculeLe, programme: fixe.contenu };
+  }
 
-  const { rows: tranches } = await db().query<{ debut: number; n: number; mediane: number | null }>(
+  const { rows: tranches } = await db().query<{ debut: number; n: number; mediane: number | null; heure_type: number | null }>(
     `SELECT (EXTRACT(HOUR FROM p.published_at AT TIME ZONE $2)::int / 3 * 3) AS debut, count(*)::int AS n,
-            percentile_cont(0.5) WITHIN GROUP (ORDER BY m.likes + m.comments) AS mediane
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY m.likes + m.comments) AS mediane,
+            round(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(HOUR FROM p.published_at AT TIME ZONE $2)::int))::int AS heure_type
        FROM posts p ${MESURE}
       WHERE p.page_id = $1 AND p.published_at > now() - interval '90 days'
       GROUP BY 1`,
@@ -119,22 +174,32 @@ export async function chargerProgramme(code: string, precharge?: Awaited<ReturnT
     `SELECT p.id, p.caption, p.format, (m.likes + m.comments)::int AS score, m.shares, p.permalink, p.published_at
        FROM posts p ${MESURE}
       WHERE p.page_id = $1 AND p.published_at > now() - interval '60 days' AND COALESCE(p.caption, '') <> ''
-      ORDER BY score DESC, p.published_at DESC LIMIT 12`,
+      ORDER BY score DESC, p.published_at DESC LIMIT 80`,
     [page.id],
   );
 
+  // Sujets de la semaine précédente (programme fixé) : la semaine suivante en prend d'autres d'abord.
+  const precedent = await lireProgrammeFixe<ReturnType<typeof construireProgramme>>(page.id, ajouterJours(lundi, -7), VERSION_PROGRAMME);
+  const sujetsRecents = (precedent?.contenu.creneaux ?? []).flatMap((c) => (c.inspiration ? [c.inspiration.id] : []));
   const programme = construireProgramme({
     nom: plan.nom,
+    sujetsRecents,
+    collaborationsRecues: plans.filter((p) => p.partenaire === plan.nom).map((p) => p.nom),
     aujourdHui,
+    lundi,
     surLeCap: ['en_avance', 'dans_le_rythme', 'atteint'].includes(plan.objectif.verdict),
     actualite: plan.actualite,
     tresAmbitieux: plan.objectif.ambition === 'tres_ambitieux',
     actuel: plan.objectif.actuel,
-    gainMensuelRequis: plan.objectif.gainMensuelRequis,
+    // Objectif de la semaine : depuis les abonnés du dimanche qui la précède, le même que le Coach, le Débrief et les alertes.
+    objectifSemaine: objectifDeLaSemaine(series.get(page.id) ?? [], plan.objectif.cible, plan.objectif.dateCible, lundi),
     parSemaineActuel: plan.publication.parSemaine,
     cadence: plan.cadenceConseillee,
     partenaire: plan.partenaire,
-    tranches: tranches.map((t) => ({ debut: Number(t.debut), n: Number(t.n), mediane: t.mediane === null ? null : Number(t.mediane) })),
+    tranches: tranches.map((t) => ({
+      debut: Number(t.debut), n: Number(t.n), mediane: t.mediane === null ? null : Number(t.mediane),
+      heureType: t.heure_type === null ? null : Number(t.heure_type),
+    })),
     formats: formats.map((f) => ({ format: f.format, n: Number(f.n), mediane: f.mediane === null ? null : Number(f.mediane) })),
     fortes: fortes.flatMap((f) => {
       const accroche = premiereLigne(f.caption);
@@ -144,7 +209,34 @@ export async function chargerProgramme(code: string, precharge?: Awaited<ReturnT
       }] : [];
     }),
   });
-  return { page: { code: plan.code, nom: plan.nom }, verdict: plan.objectif.verdict, programme };
+  if (!commencee) return { ...entete, fixe: false, calculeLe: new Date().toISOString(), programme };
+  const enregistre = await fixerProgramme(page.id, lundi, programme, VERSION_PROGRAMME);
+  return { ...entete, fixe: true, calculeLe: enregistre.calculeLe, programme: enregistre.contenu };
+}
+
+/** Résumé du programme de la semaine en cours : ses heures (les plus utilisées), son mélange de formats et son objectif.
+ *  Le Coach et les agents s'appuient dessus, pour ne jamais conseiller d'autres heures ou d'autres formats que le Programme. */
+export async function resumeProgrammeSemaine(code: string) {
+  const r = await chargerProgramme(code, undefined, 'courante');
+  if (!r) return null;
+  const p = r.programme;
+  // Toutes les heures du programme (de la meilleure tranche à la moins bonne), dans l'ordre de la journée.
+  const compte = new Map<number, number>();
+  for (const c of p.creneaux) if (c.heure !== null && c.horaire === 'fixe') compte.set(c.heure, (compte.get(c.heure) ?? 0) + 1);
+  const classees = Array.isArray((p as { heures?: number[] }).heures) ? (p as { heures: number[] }).heures : [...compte.keys()];
+  const heures = [...new Set(classees)].sort((a, b) => a - b);
+  return { lundi: p.lundi, total: p.total, reels: p.reels, albums: p.albums, photos: p.photos, heures, abonnesSemaine: p.abonnesSemaine };
+}
+
+/** Fixe le programme de la semaine en cours de chaque page (appelé à chaque passe de collecte : le lundi,
+ *  le programme est ainsi fixé dès la première passe, avec les chiffres du dimanche, même si personne n'ouvre le site). */
+export async function fixerProgrammesDeLaSemaine(): Promise<number> {
+  const plans = await chargerPlans();
+  let n = 0;
+  for (const plan of plans.plans) {
+    if (await chargerProgramme(plan.code, plans, 'courante')) n += 1;
+  }
+  return n;
 }
 
 /** Cap 2027 et programmes pour l'export Excel (toutes les pages, ou une seule). Une erreur n'empêche pas l'export. */
@@ -159,7 +251,8 @@ export async function donneesCapExport(page?: string): Promise<{ cap?: CapExport
     }));
     const programmes: ProgrammeExport[] = [];
     for (const p of plans) {
-      const r = await chargerProgramme(p.code, precharge);
+      // La même semaine que l'écran Programme : celle en cours (fixée), sauf le dimanche (la suivante).
+      const r = await chargerProgramme(p.code, precharge, semaineAffichee(precharge.aujourdHui));
       if (!r) continue;
       const g = r.programme;
       programmes.push({
@@ -184,7 +277,9 @@ export function enregistrerObjectifs(app: FastifyInstance, exiger: Exiger): void
   app.get('/api/pages/:code/programme', async (req, reply) => {
     if (!exiger(req, reply, 'lecteur')) return;
     const { code } = req.params as { code: string };
-    const resultat = await chargerProgramme(code);
+    const { semaine } = req.query as { semaine?: string };
+    const choix: SemaineProgramme = semaine === 'courante' || semaine === 'prochaine' ? semaine : 'a_programmer';
+    const resultat = await chargerProgramme(code, undefined, choix);
     if (!resultat) return reply.code(404).send({ erreur: 'Page introuvable' });
     return resultat;
   });

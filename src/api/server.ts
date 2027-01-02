@@ -25,7 +25,7 @@ import { COLONNES_PUBLICATIONS, FUSEAU, validerPeriodeExport, versCsv } from '..
 import { STATUT_CAPTURE_FR, libelleManquant, manquantesReelles, texteIndisponibles } from '../lib/mesure';
 import { validerReglages, type ReglagesSaisis } from '../lib/reglages';
 import { chiffrer, dechiffrer } from '../lib/secrets';
-import { progressionAbonnes, statutObjectif, tauxEngagement } from '../lib/calculs';
+import { progressionAbonnes, tauxEngagement } from '../lib/calculs';
 import { calculerTableauGlobal } from '../lib/tableau-global';
 import { aujourdhuiMadagascar, chargerDonneesExport, DATE_DEBUT_EXPORT } from '../lib/export-donnees';
 import { construireClasseurPilotage } from '../lib/export-classeur';
@@ -35,7 +35,8 @@ import { solutionAlerte, synchroniserAlertes } from '../lib/alertes';
 import { mesurerImage } from '../lib/image-stats';
 import { enregistrerVeille } from './veille';
 import { enregistrerAtelier } from './atelier';
-import { donneesCapExport, enregistrerObjectifs } from './objectifs';
+import { donneesCapExport, enregistrerObjectifs, verdictsDesPages } from './objectifs';
+import { enregistrerDebrief } from './debrief';
 import { genererIdeesAutomatiques } from '../lib/idees-auto';
 import { analyserPublication, construireReference, type ImageAnalysee, type LignePourReference } from '../lib/pourquoi-percee';
 import {
@@ -169,9 +170,11 @@ app.get('/api/me', async (req, reply) => {
 app.get('/api/pages', async (req, reply) => {
   if (!exiger(req, reply, 'lecteur')) return;
   const { rows } = await db().query(SQL_PAGES_AUTORISEES);
+  // Statut de l'objectif : le verdict unique du rythme (rythme.ts), le même que Cap 2027 et le tableau de bord.
+  const verdicts = await verdictsDesPages();
   return rows.map((p) => {
     const progression = progressionAbonnes(p.followers_actuels, p.followers_cibles);
-    return { ...p, progression, statut_objectif: statutObjectif(progression, null, null) };
+    return { ...p, progression, statut_objectif: verdicts.get(String(p.code)) ?? 'a_completer' };
   });
 });
 
@@ -281,10 +284,7 @@ app.get('/api/pages/:code/dashboard', async (req, reply) => {
 
   const actuels = evolution[0]?.followers ?? null;
   const progression = progressionAbonnes(actuels, page.followers_cibles);
-  const obj = objectifs[0];
-  const statut = statutObjectif(progression,
-    obj?.periode_debut ? new Date(obj.periode_debut) : null,
-    obj?.periode_fin ? new Date(obj.periode_fin) : null);
+  const statut = (await verdictsDesPages()).get(code) ?? 'a_completer';
 
   // statut_objectif (en avance, en retard…) : le statut de collecte de la page reste dans `statut`.
   return { page: { ...page, followers_actuels: actuels, progression, statut_objectif: statut }, objectifs, evolution: evolution.reverse() };
@@ -313,7 +313,8 @@ app.get('/api/posts', async (req, reply) => {
             EXISTS (SELECT 1 FROM medias md WHERE md.post_id = p.id) AS a_photo,
             pg.code AS page_code, pg.nom AS page_nom,
             m.mesure_le AS derniere_mesure_le,
-            m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type, m.donnees_indisponibles
+            m.likes, m.comments, m.shares, m.views, m.reach, m.engagement_rate, m.denominateur_type, m.donnees_indisponibles,
+            count(*) OVER ()::int AS total_filtre
        FROM posts p
        JOIN pages pg ON pg.id = p.page_id AND lower(pg.code) <> 'btc'
        LEFT JOIN LATERAL (
@@ -617,7 +618,7 @@ app.get('/api/alerts', async (req, reply) => {
     req.log.error({ err }, 'Synchronisation des alertes impossible');
   }
   const { rows } = await db().query(
-    `SELECT a.id, a.type, a.message, a.statut, a.created_at, pg.code AS page_code
+    `SELECT a.id, a.type, a.message, a.statut, a.created_at, pg.code AS page_code, pg.nom AS page_nom
        FROM alerts a LEFT JOIN pages pg ON pg.id = a.page_id
       WHERE (pg.code IS NULL OR lower(pg.code) <> 'btc') AND a.statut <> 'resolue'
       ORDER BY a.created_at DESC LIMIT 200`);
@@ -897,6 +898,7 @@ app.post('/api/internal/rattrapage', async (req, reply) => {
 enregistrerExpert(app, exiger);
 enregistrerAtelier(app, exiger);
 enregistrerObjectifs(app, exiger);
+enregistrerDebrief(app, exiger);
 enregistrerComptes(app, exiger);
 enregistrerReinitialisation(app);
 enregistrerSecurite(app, exiger);

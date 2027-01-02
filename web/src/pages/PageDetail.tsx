@@ -45,8 +45,9 @@ export default function PageDetail({ role }: { role: string }) {
   const { page, objectifs } = detail.donnees;
   const publications = posts.donnees ?? [];
   // Un seul calcul du statut et de l’échéance : ceux du tableau expert, affichés aussi en haut de page.
-  const enRetard = expert.donnees?.objectif?.enRetard ?? null;
-  const statutAffiche = enRetard === null ? page.statut_objectif : enRetard ? 'en_retard' : 'dans_les_temps';
+  // Le verdict unique du rythme (le même que Cap 2027 et le tableau de bord).
+  const verdictExpert = (expert.donnees?.objectif as { verdict?: string } | undefined)?.verdict;
+  const statutAffiche = verdictExpert ?? page.statut_objectif;
   const echeance = objectifs[0]?.periode_fin ?? expert.donnees?.objectif?.dateCible ?? expert.donnees?.page.dateCible ?? null;
 
   return (
